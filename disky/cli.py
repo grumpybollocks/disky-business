@@ -373,15 +373,30 @@ def _smart(args, emit, stop):
 
 
 def _selftest(args, emit, stop):
+    """Whole (start, follow, stop aborts), or one step of it for the window: --start, --follow, --abort."""
     try:
-        ok, status = selftest.run_test(args.folder, args.kind, emit, stop)
+        if args.start:
+            selftest.start(args.folder, args.kind)
+            emit({"event": "selftest_progress", "status": "inprogress", "percent": 0})
+            emit({"event": "done"})
+            return 0
+        if args.abort:
+            selftest.abort(args.folder)
+            ok, status = None, "aborted"
+        elif args.follow:
+            ok, status = selftest.follow(args.folder, emit, stop)
+            if status == "left":                    # told to stop following: the test goes on inside the drive
+                emit({"event": "done"})
+                return 130
+        else:
+            ok, status = selftest.run_test(args.folder, args.kind, emit, stop)
     except selftest.Refused as e:
         emit({"event": "error", "code": "refused", "message": str(e)})
         return 3
     words = selftest.RESULT.get(status, (None, f"The drive reports: {status or 'nothing'}."))[1]
     emit({"event": "selftest_result", "kind": args.kind, "status": status, "ok": ok, "message": words})
     emit({"event": "done"})
-    return 130 if status == "aborted" and stop.is_set() else 0 if ok else 1
+    return 130 if status == "aborted" and (args.abort or stop.is_set()) else 0 if ok else 1
 
 
 def _surface(args, emit, stop):
@@ -400,6 +415,11 @@ def _surface(args, emit, stop):
 def _selftest_options(s):
     s.add_argument("--kind", choices=sorted(selftest.KINDS), default="short",
                    help="short (a few minutes) or long (the whole surface; can take hours)")
+    step = s.add_mutually_exclusive_group()
+    step.add_argument("--start", action="store_true", help="only start the test; the drive goes on by itself")
+    step.add_argument("--follow", action="store_true",
+                      help="only follow a test that is running (needs no admin rights; stopping leaves it running)")
+    step.add_argument("--abort", action="store_true", help="only end the test that is running")
 
 
 def _fscare(args, emit, stop):

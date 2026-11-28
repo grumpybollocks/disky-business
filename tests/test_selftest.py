@@ -93,6 +93,62 @@ class Rules(unittest.TestCase):
             go(s)
         self.assertIn("password was not given", str(e.exception))
 
+    def test_the_steps_for_the_window(self):
+        """Start returns at once; a follower starts and ends nothing and never asks for a password; abort ends."""
+        s = Service([("inprogress", 90)] * 5)
+        selftest.start("sdz", "long", run=s)
+        self.assertEqual(s.calls, [("SmartSelftestStart", "extended")])
+        s, seen, asks = Service([("inprogress", 90), ("inprogress", 40), ("success", 0)]), [], []
+        run = lambda cmd, **kw: asks.append([a for a in cmd if "interactive" in a][0]) or s(cmd, **kw)  # noqa: E731
+        self.assertEqual(selftest.follow("sdz", seen.append, run=run, sleep=lambda x: None), (True, "success"))
+        self.assertEqual({m for m, _ in s.calls}, {"SmartUpdate"})
+        self.assertEqual(set(asks), {"--allow-interactive-authorization=no"})
+        self.assertEqual([e["percent"] for e in seen], [0, 10, 60])
+        stop = threading.Event()
+        stop.set()
+        s = Service([("inprogress", 90)] * 5)
+        self.assertEqual(selftest.follow("sdz", seen.append, stop, run=s, sleep=lambda x: None), (None, "left"))
+        self.assertEqual({m for m, _ in s.calls} - {"SmartUpdate"}, set())      # the test itself was left running
+        s = Service([])
+        selftest.abort("sdz", run=s)
+        self.assertEqual(s.calls, [("SmartSelftestAbort", None)])
+
+    def test_a_follower_that_may_not_ask_the_drive_trusts_only_a_new_reading(self):
+        class Quiet(Service):                   # may not ask the drive; the drive service reads it now and then
+            stamps = [100, 100, 100, 130, 130, 160]
+
+            def __call__(self, cmd, **kw):
+                if cmd[-1] == "SmartUpdated":
+                    stamp = self.stamps.pop(0) if self.stamps else 160
+                    if stamp == 130 and self.now[0] == "success":
+                        self.now = ("inprogress", 50)
+                    elif stamp == 160:
+                        self.now = ("error_read", 10)
+                    return subprocess.CompletedProcess(cmd, 0, json.dumps({"type": "t", "data": stamp}), "")
+                return super().__call__(cmd, **kw)
+        s, seen = Quiet([], deaf=True), []      # the last test's "success" is what the service shows at first
+        result = selftest.follow("sdz", seen.append, run=s, sleep=lambda x: None)
+        self.assertEqual(result, (False, "error_read"))             # not the old "success"
+        self.assertEqual([e["percent"] for e in seen], [0, 50])
+        s = Quiet([], deaf=True)
+        s.stamps = [100] * 500
+        with self.assertRaises(selftest.Refused) as e:
+            selftest.follow("sdz", seen.append, run=s, sleep=lambda x: None)
+        self.assertIn("stopped answering", str(e.exception))
+
+    def test_command_line_steps(self):
+        for option, method, code in (("--start", "SmartSelftestStart", 0), ("--abort", "SmartSelftestAbort", 130)):
+            out, s = io.StringIO(), Service([("inprogress", 90)] * 5)
+            with mock.patch.object(selftest.find, "__defaults__", (s,)), \
+                    mock.patch.object(selftest.start, "__defaults__", (s,)), \
+                    mock.patch.object(selftest.abort, "__defaults__", (s,)), redirect_stdout(out):
+                got = cli.main(["selftest", "sdz", "--json", "--kind", "long", option])
+            events = [json.loads(line) for line in out.getvalue().splitlines()]
+            self.assertEqual([p for e in events for p in contract.problems(e)], [])
+            self.assertEqual((got, [m for m, _ in s.calls]), (code, [method]))
+        with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            cli.main(["selftest", "sdz", "--start", "--abort"])
+
     def test_command_line(self):
         for course, code, word in (([("success", 0)], 0, "Passed"), ([("error_servo", 10)], 1, "FAILED")):
             out = io.StringIO()

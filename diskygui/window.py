@@ -441,7 +441,8 @@ class MainWindow(QMainWindow):
         but are locked; such a tab takes the drive over when the work is done."""
         if any(p.working for p in self.pages):
             return
-        self.pages[index].panel.adopt(self.pages[self._tab].panel)
+        if self.pages[index].mode is None:              # a tab with a background job keeps the drive it runs on
+            self.pages[index].panel.adopt(self.pages[self._tab].panel)
         if self._held and index != self._tab:           # a message from the last tab means nothing on this one
             self._held = False
             self.next_tip()
@@ -480,7 +481,15 @@ class MainWindow(QMainWindow):
         worker = next((p for p in self.pages if p.working), None)
         for page in self.pages:
             page.set_locked(worker.title if worker is not None and page is not worker else None)
-        working = worker is not None
+        testing = {}
+        for page in self.pages:
+            d = page.background()
+            if d is not None and d.device:
+                testing[d.device] = (page.title, page.BACKGROUND_WORDS)
+        for page in self.pages:
+            page.panel.testing = testing
+            page.set_testing({} if page.background() is not None else testing)
+        working = worker is not None or self.admin.client is not None
         if not working and self.tabs.currentIndex() != self._tab:
             self.on_tab(self.tabs.currentIndex())       # the tab looked at meanwhile now takes the drive over
         self.admin_button.setEnabled(not working)       # it cannot end under a running job: say so, not nothing
@@ -525,6 +534,13 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         busy = next((p for p in self.pages if p.working), None)
+        behind = next((p for p in self.pages if p.background() is not None), None)
+        if busy is None and behind is not None:
+            if not self.confirm_close(f"A {behind.BACKGROUND_WORDS} is running inside {behind.background().model}. "
+                                      "It goes on by itself after this window closes; its result is then in the "
+                                      "drive's own record (SMART tab, Deep scan). Close?"):
+                event.ignore()
+                return
         if busy is not None:
             if busy.mode == "repair":
                 text = CLOSE_REPAIR

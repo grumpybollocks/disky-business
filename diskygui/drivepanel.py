@@ -8,7 +8,7 @@ import threading
 import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QLabel, QLineEdit, QListWidget, QPushButton,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
                                QVBoxLayout, QWidget)
 
 from . import driveactions
@@ -116,6 +116,14 @@ class _HealthLabel(_QuietLabel):
             self.style().polish(self)
 
 
+TESTING_WARNING = {
+    "mount": "Mounting should only hold it up for a moment, but some drives give their test up when they are used.",
+    "unmount": "Unmounting should only hold it up for a moment, but some drives give their test up when they are "
+               "used.",
+    "remove": "Switching the drive off ends it at once, without a result.",
+}
+
+
 class DrivePanel(QWidget):
     changed = Signal(str, str)      # folder ("" when there is none), a line to show the user ("" when none)
     working_changed = Signal()      # a drive action began or ended: tabs lock or free what depends on the drive
@@ -142,6 +150,8 @@ class DrivePanel(QWidget):
         self.read_smart = smart.read                    # replaced in tests
         self.busy = False
         self.acting = False
+        self.testing = {}                               # drives under a background job (a self-test), by device
+        self.confirm = lambda text: QMessageBox.question(self, "Disky Business", text) == QMessageBox.Yes
         self.jobs = []                                  # slow work under way; the window stays usable meanwhile
         self.looking = None                             # the drive whose folder is being looked for
         self.looks = 0
@@ -265,6 +275,10 @@ class DrivePanel(QWidget):
         """Run one drive action, say what happened, and show the drive's new state."""
         d = self.current_drive()
         if d is None or self.busy or self.acting:
+            return
+        running = self.testing.get(d.device) if d.device else None
+        if running is not None and not self.confirm(
+                f"Warning: a {running[1]} is running on {d.model}.\n\n" + TESTING_WARNING[job] + "\n\nGo on?"):
             return
         self.acting = True                              # a second click while this one works does nothing
         self.lock()                                     # and nothing else starts on a drive being changed

@@ -363,10 +363,12 @@ class Tab(unittest.TestCase):
         self.assertIn("can take hours", asked[0])
         self.assertIn("admin password", asked[0])
         tab.confirm = lambda text: True
+        ran, real = [], tab.runner.start
+        tab.runner.start = lambda *a, **k: ran.append(a) or real(*a, **k)
         tab.short_button.click()
         self.assertEqual(tab.mode, "selftest")
         self.finish(tab)
-        self.assertEqual(tab.runner.last_argv[-6:], ["selftest", "sdy", "--json", "--stdin-stop", "--kind", "short"])
+        self.assertEqual(ran, [("selftest", "sdy", "--kind", "short", "--start"), ("selftest", "sdy", "--follow")])
         self.assertEqual(tab.test_status.text(), "Self-test: Passed: the drive found no problem.")
         tab.panel.drive_list.setCurrentRow(0)
         self.assertEqual(tab.test_status.text(), "")               # not shown beside another drive

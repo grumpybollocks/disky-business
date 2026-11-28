@@ -225,10 +225,11 @@ class StopIsSeen(unittest.TestCase):
         from diskygui.defragtab import DefragTab
         from diskygui.smarttab import SmartTab
         from diskygui.theme import THEMES, DEFAULT_THEME
-        for tab, mode, stop, line in ((SmartTab, "selftest", "stop_test", "test_progress"),
+        for tab, mode, stop, line in ((SmartTab, "following", "stop_test", "test_progress"),
                                       (DefragTab, "defrag", "defrag_or_stop", "progress")):
             t = tab(THEMES[DEFAULT_THEME], drives=lambda: [])
             self.addCleanup(t.deleteLater)
+            t.confirm = lambda text: True
             t.set_busy(mode)
             getattr(t, stop)()
             self.assertTrue(getattr(t, line).title.text().startswith("Stopping"), mode)

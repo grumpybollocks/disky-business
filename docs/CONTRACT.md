@@ -102,6 +102,12 @@ ticks "Show serial number"; reports leave it out unless ticked). Errors: `needs_
 starts it (asking for the admin password itself), and the engine follows it. Stop aborts the test on the drive
 (exit 130). Not possible through USB cases the service cannot talk through: `error` with code `refused`.
 
+The window runs it in three steps, so the admin helper is free while the drive tests itself: `--start` only
+starts the test (`selftest_progress` with 0, then `done`); `--follow` only follows a running test, needs no
+admin rights and never lets a password prompt appear (told to stop, it leaves the test running: exit 130, no
+result); `--abort` only ends the running test (`selftest_result` with status `aborted`, exit 130). A follower
+that is not allowed to ask the drive judges only a reading the drive service has made since it last looked.
+
 | Event | Fields | Meaning |
 |---|---|---|
 | `selftest_progress` | `status`, `percent` | Still running; sent when the percentage changes |
@@ -138,7 +144,7 @@ or a drive that holds an NTFS partition).
 `disky helper <name>` is started once by the window through the password prompt and stays for the session, so
 the password is asked once and not once per job. It prints `start`, then `helper_ready`. A request is one JSON
 line on its input: `{"cmd": "trim", "target": "/folder", "options": []}`. It runs only `trim`, `fragscan`,
-`smart`, `selftest`, `surface`, `fscheck` and `fsrepair`, with only `--kind short|long` (selftest) and `--yes` (fsrepair)
+`smart`, `selftest`, `surface`, `fscheck` and `fsrepair`, with only `--kind short|long`, `--start` and `--abort` (selftest) and `--yes` (fsrepair)
 as options, one job at a time; anything else is an `error` with code `refused`. A job prints its own events
 (`start` first) and ends with `helper_done` (`code`: that job's exit code). The line `stop` stops the running
 job. The helper ends when its input closes or after 15 minutes without a job (`helper_closed`, `reason`

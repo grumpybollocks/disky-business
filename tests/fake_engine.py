@@ -177,18 +177,27 @@ def main():
             say(event="error", code="refused", message="The password was not given, so no self-test was started.")
             return 3
         say(event="selftest_progress", status="inprogress", percent=0)
-        if scenario == "slow":
+        if "--start" in sys.argv:                   # only started: the drive goes on by itself
+            say(event="done")
+            return 0
+        if "--abort" in sys.argv:
+            if scenario == "noabort":
+                say(event="error", code="refused", message="The self-test could not be stopped.")
+                return 3
+            say(event="selftest_result", kind="short", status="aborted", ok=None,
+                message="The self-test was stopped before it finished.")
+            say(event="done")
+            return 130
+        if scenario in ("slow", "noabort"):
             stop = []
             signal.signal(signal.SIGINT, lambda *_: stop.append(1))
             while not stop:
                 say(event="selftest_progress", status="inprogress", percent=40)
                 time.sleep(0.02)
-            say(event="selftest_result", kind="short", status="aborted", ok=None,
-                message="The self-test was stopped before it finished.")
-            say(event="done")
+            say(event="done")                       # a follower that is told to stop leaves the test running
             return 130
         ok = scenario != "bad"
-        say(event="selftest_result", kind=sys.argv[sys.argv.index("--kind") + 1], status="success" if ok else "error_read",
+        say(event="selftest_result", kind="short", status="success" if ok else "error_read",
             ok=ok, message="Passed: the drive found no problem." if ok else "FAILED (reading). Back up this drive now.")
         say(event="done")
         return 0 if ok else 1

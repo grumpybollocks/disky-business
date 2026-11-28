@@ -25,7 +25,7 @@ ALLOWED = {
     "trim": {},
     "fragscan": {},
     "smart": {"--deep": None, "--serial": None},
-    "selftest": {"--kind": ("short", "long")},
+    "selftest": {"--kind": ("short", "long"), "--start": None, "--abort": None},
     "surface": {},
     "fscheck": {"--expect": EXPECT},
     "fsrepair": {"--yes": None, "--expect": EXPECT},

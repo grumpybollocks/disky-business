@@ -51,6 +51,11 @@ listed first, problems in red; **Show all items** lists the rest.
 - **Score, Worst, Fails at**: the drive's own mark for an item. It fails when the score drops to "Fails at".
 - **Short self-test** (a few minutes) and **Long self-test** (can take hours): the drive tests itself. Both
   only read. The system asks for the admin password.
+- **While a self-test runs** the rest of the window stays usable: the other tabs work as usual on your other
+  drives. On the drive under test nothing else can be started (it would slow the test down, or the drive
+  could give it up), and Mount, Unmount and Safely remove warn first. **Stop self-test** ends it early.
+  Closing the window does not end it: the drive finishes by itself and keeps the result in its own record
+  (Deep scan, self-test history).
 - A drive in a USB case often shows nothing. **Read with admin password** reads it another way (with `smartctl`).
   USB sticks and memory cards keep no health record at all: the **Test** tab is the way to check them.
 - "Cable errors" usually means the cable or connector, not the drive.

@@ -62,6 +62,8 @@ Test files are read correctly by `f3read` 8.0, and `f3write` 8.0's files by Disk
 
 - **Surface scan** (new tab): a read-only pass over the whole drive that maps slow and unreadable blocks.
 - **Other tabs can be looked at while one works**; they start nothing until it is done.
+- **A self-test no longer holds the window** (29 November): the drive tests itself, so the other tabs stay
+  usable for your other drives. The drive under test is kept free, and it can be stopped at any time.
 - **Nothing crosses a drive that is being changed**: Check, Repair and Trim wait while a drive is being mounted
   or unmounted, and a repair runs only on the partition you confirmed, checked once more after your yes.
 - **A slow or failing drive no longer hangs the window**: the drive list, a drive's folder and its SMART record
@@ -75,7 +77,7 @@ Test files are read correctly by `f3read` 8.0, and `f3write` 8.0's files by Disk
 
 ## How it is tested
 
-About 330 automated tests, run on every change on two Python versions. Each new test is first shown to fail on
+About 340 automated tests, run on every change on two Python versions. Each new test is first shown to fail on
 broken code. Beyond that: independent code reviews, random and malformed data thrown at everything that reads
 outside input (drive service, smartctl, mount table, exFAT volumes, the admin helper), thousands of random
 clicks in the window, and faults injected into test files on a real disk, which must be found at the exact spot.

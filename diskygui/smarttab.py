@@ -32,7 +32,13 @@ def verdict(rows):
     return "No warnings from the drive itself."
 
 
+TESTING = ("selftest", "following", "stopping")     # starting a self-test, following it, ending it early
+
+
 class SmartTab(TabBase):
+    BACKGROUND = ("following", "stopping")          # the drive tests itself: the other tabs stay free
+    BACKGROUND_WORDS = "self-test"
+    LOCK_FREE = ("stop_button",)                    # a self-test can be stopped while another tab works
     title = "SMART"
     NOTE = ""                           # the right-hand side already says "Choose a drive."
     USES_FOLDER = False
@@ -40,6 +46,7 @@ class SmartTab(TabBase):
     def __init__(self, theme, runner=None, tip=None, drives=None, parent=None):
         super().__init__(theme, runner, tip, drives, parent)
         self.read_smart = smart.read                    # replaced in tests
+        self.stop_wanted, self.test_note = False, ""
         self.wrap = admin_wrap                          # the password prompt; replaced in tests
         self.by_password = {}                           # drive -> rows read with smartctl in this session
         self.reading = None                             # the drive whose SMART record is being read
@@ -269,26 +276,62 @@ class SmartTab(TabBase):
         if d is None or not d.smart or not d.device or self.mode is not None:
             return
         if self.confirm(f"Run a {kind} self-test on {d.model}?\n\nThe drive tests itself. {how_long} It only "
-                        "reads, and the drive stays usable, a little slower.\nDisky stays busy until it ends; "
-                        "\"Stop self-test\" ends it early.\n\n" + self.password_words()):
+                        "reads.\nThe other tabs stay usable for your other drives. Nothing else can be started on "
+                        "this drive until the test ends; \"Stop self-test\" ends it early.\n\n"
+                        + self.password_words()):
             self.error = self.test_result = None
-            self.asked_drive = d                        # its result belongs to this drive
+            self.asked_drive = self.background_drive = d    # its result belongs to this drive
+            self.stop_wanted, self.test_note = False, ""
             self.test_status.setText(f"Starting the {kind} self-test...")
             self.test_progress.show_progress(f"Starting the {kind} self-test", None, "", "")
             self.set_busy("selftest")
-            self.runner.start("selftest", d.device, "--kind", kind, wrap=self.wrap())
+            self.runner.start("selftest", d.device, "--kind", kind, "--start", wrap=self.wrap())
 
     def stop_test(self):
-        if self.mode == "selftest":
-            self.test_status.setText("Stopping the self-test...")
-            self.test_progress.show_stopping("Stopping the self-test...")
-            self.runner.stop()
+        """End the self-test early. That takes the admin helper for a moment: not while it does another job."""
+        if self.mode != "following" or self.stop_wanted:
+            return
+        s = self.runner.session
+        if s is not None and s.client is not None:
+            self.note_test("Another tab is using the admin rights just now. Stop the self-test when that job "
+                           "is done.")
+            return
+        if not (s is not None and s.is_open()) and not self.confirm(
+                "Stop the self-test?\n\nThe system will ask for the admin password for this."):
+            return
+        self.stop_wanted = True
+        self.test_progress.show_stopping("Stopping the self-test...")
+        self.runner.stop()                              # the follower ends; then the drive is told to stop
+
+    def stop_job(self):
+        if self.mode in self.BACKGROUND:                # Esc: end the test properly, not just stop watching it
+            self.stop_test()
+        else:
+            super().stop_job()
+
+    def note_test(self, words):
+        self.test_note = words
+        self.test_progress.left.setText(words)
+
+    def follow_test(self, note=""):
+        """Watch the self-test from here on. Needs no admin rights, so the admin helper is free for other jobs."""
+        d = self.background_drive
+        self.stop_wanted, self.error, self.test_result = False, None, None
+        self.continuing = True
+        self.set_busy("following")
+        self.test_progress.stopping = ""
+        self.note_test(note)
+        if not self.runner.start("selftest", d.device, "--follow"):
+            self.continuing = False
+            self.set_busy(None)
+            self.test_status.setText("The self-test could not be followed. It goes on inside the drive; read its "
+                                     "SMART record again later.")
 
     def on_event(self, ev):
         if ev.get("event") == "selftest_progress":
             self.test_status.setText(f"Self-test running: {ev.get('percent', 0)} %")
             self.test_progress.show_progress("Self-test running", ev.get("percent", 0),
-                                             "the drive is testing itself", "")
+                                             self.test_note or "the drive is testing itself", "")
         elif ev.get("event") == "selftest_result":
             self.test_result = ev
         elif ev.get("event") == "smart_deep":
@@ -299,7 +342,29 @@ class SmartTab(TabBase):
             self.error = ev.get("message") or "The engine reported an error."
 
     def on_finished(self, code, crash):
-        if self.mode == "selftest":
+        if self.mode == "selftest":                     # the start: from here on the drive tests itself
+            if not crash and not self.error and code == 0:
+                self.follow_test()
+                return
+            words = ("The self-test was not started. " + crash if crash else self.error
+                     or f"The self-test was not started (exit {code}).")
+            self.set_busy(None)
+            self.load()
+            self.test_status.setText(words)
+            return
+        if self.mode == "following" and self.stop_wanted and not self.test_result:
+            self.continuing = True                      # Stop was pressed: now tell the drive
+            self.set_busy("stopping")
+            self.error = None
+            if not self.runner.start("selftest", self.background_drive.device, "--abort", wrap=self.wrap()):
+                self.follow_test("It could not be stopped just now: the admin rights are in use.")
+            return
+        if self.mode == "stopping" and not self.test_result:
+            why = ("the admin password was not given" if code in (126, 127) else crash or self.error
+                   or f"exit {code}")                   # not stopped: it still runs, so go on watching it
+            self.follow_test(f"Not stopped ({why}). The test goes on.")
+            return
+        if self.mode in TESTING:
             if crash:
                 words = "The self-test was not followed to its end. " + crash
             elif self.error:
@@ -353,11 +418,12 @@ class SmartTab(TabBase):
         d = self.panel.current_drive()
         self.usb_button.setVisible(bool(d and not d.smart and d.device))
         testable = bool(d and d.smart and d.device)
-        self.short_button.setVisible(testable and self.mode != "selftest")
-        self.long_button.setVisible(testable and self.mode != "selftest")
-        self.stop_button.setVisible(self.mode == "selftest")
-        self.test_progress.setVisible(self.mode == "selftest")
-        self.test_status.setVisible(self.mode != "selftest")
+        self.short_button.setVisible(testable and self.mode not in TESTING)
+        self.long_button.setVisible(testable and self.mode not in TESTING)
+        self.stop_button.setVisible(self.mode in TESTING)
+        self.stop_button.setEnabled(self.mode == "following")
+        self.test_progress.setVisible(self.mode in TESTING)
+        self.test_status.setVisible(self.mode not in TESTING)
         self.short_button.setEnabled(self.mode is None)
         self.long_button.setEnabled(self.mode is None)
         self.usb_button.setEnabled(self.mode is None)

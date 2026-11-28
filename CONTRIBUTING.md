@@ -32,7 +32,10 @@ scheme or an engine command is one entry ([docs/BRICKS.md](docs/BRICKS.md)).
 
 ## Known limits
 
-- One job at a time: while a tab works (a long self-test too), the other tabs can be looked at but start nothing.
+- One job at a time: while a tab works, the other tabs can be looked at but start nothing. A self-test is the
+  exception (the drive does the work): only the drive under test is kept free, and the SMART tab stays with it.
+- A self-test left running when the window closes is not picked up again by the next window; its result is in
+  the drive's self-test history (Deep scan).
 - Self-tests are not offered for drives in USB cases.
 - The surface scan judges 1 MiB blocks: it does not name the single sector that failed. Drives with an NTFS
   partition are not scanned.
