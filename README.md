@@ -94,6 +94,13 @@ python3 -m diskygui                     # the window
 pip install '.[gui]'                    # or install it: gives `disky-business` and `disky`
 ```
 
+On Arch or Manjaro there is a package recipe, ready for the AUR but not on it yet:
+
+```
+git clone https://github.com/grumpybollocks/disky-business && cd disky-business/packaging/aur
+makepkg -si
+```
+
 The engine also runs on its own: `disky test|write|verify|clean|speed|fragfiles|defrag|defragall|fragscan|trim|
 smart|selftest|surface|fscheck|fsrepair <target>`. Every result is said in plain words; `--json` gives one line per
 event instead (see [docs/CONTRACT.md](docs/CONTRACT.md)). `disky smart <drive> --deep` is the Deep scan.
