@@ -61,6 +61,9 @@ def _plain(error):
         return "The password was not given, so no self-test was started."
     if "NotAuthorized" in error:
         return "The system did not allow it."
+    if "already device self-test running" in error or "self-test in progress" in error.lower():
+        # Measured 2026-11-29 on an NVMe: it refuses a new test for ~17 s after reporting the last one done.
+        return "The drive is still finishing its last self-test. Try again in half a minute."
     if "NotSupported" in error or "not supported" in error.lower() or "No such interface" in error:
         return "This drive, or the case it sits in, offers no self-test to the system."
     last = error.strip().splitlines()[-1] if error.strip() else "no answer"
