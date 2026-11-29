@@ -298,6 +298,11 @@ class TestTab(TabBase):
             self.stack.setCurrentWidget(self.status)
             kept = (self.summary or {}).get("kept_files") or 0
             text = "Test files deleted." if code == 0 else "Nothing was deleted."
+            if code == 0 and not kept and os.path.basename(self.folder.rstrip("/")) == drives_mod.TEST_FOLDER:
+                try:
+                    os.rmdir(self.folder)       # the app's own folder (made on Start); only ever an empty one
+                except OSError:
+                    pass                        # something else is in it, or it is gone: leave it
             if kept:
                 text += (f" {kept} file{'s' if kept > 1 else ''} with a test file's name kept: no test data inside, "
                          "so it may not be ours. Delete by hand if you are sure.")
