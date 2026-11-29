@@ -219,6 +219,8 @@ class DefragTab(TabBase):
         self.files.clear()
         self.files.addItems([f"{w['pieces']} pieces    {size_text(w['bytes'])}    {w['path']}"
                              + ("    (shared with a snapshot or a copy: left alone)" if w.get("shared") else "")
+                             + ("    (compressed: the system's tool cannot join it, left alone)" if w.get("compressed")
+                                else "")
                              for w in self.worst])
 
     def on_event(self, ev):
@@ -228,7 +230,8 @@ class DefragTab(TabBase):
             self._show_worst()
             files, bad = ev.get("files", 0), ev.get("fragmented_files", 0)
             common = int(ev.get("shared_files") or 0)
-            self.fragmented = int(bad) - common if kind == "frag_files" else 0     # exFAT: scan only
+            packed = int(ev.get("compressed_files") or 0)
+            self.fragmented = int(bad) - common - packed if kind == "frag_files" else 0     # exFAT: scan only
             pct = f" ({share_text(bad, files)})" if files else ""
             self.summary = (f"{bad} of {files} files are in more than one piece{pct}, holding "
                             f"{size_text(ev.get('fragmented_bytes', 0))} of {size_text(ev.get('file_bytes', 0))}.")
@@ -236,6 +239,10 @@ class DefragTab(TabBase):
                 self.summary += (f" {common} of them ({size_text(ev.get('shared_bytes', 0))}) share their data with "
                                  "a snapshot or a copy: they are left alone, because defragmenting would store them "
                                  f"a second time. {self.fragmented} can be defragmented.")
+            if packed:
+                self.summary += (f" {packed} of them ({size_text(ev.get('compressed_bytes', 0))}) {'is' if packed == 1 else 'are'} compressed by "
+                                 "btrfs: its defragmenter cannot join compressed pieces, so they are left alone. "
+                                 f"{self.fragmented} can be defragmented.")
             if ev.get("skipped"):
                 n, named = int(ev["skipped"]), list(ev.get("skipped_files") or [])
                 self.summary += f" {n} could not be read"
@@ -299,6 +306,9 @@ class DefragTab(TabBase):
             if r.get("shared"):
                 text += (f" {r['shared']} share their data with a snapshot or a copy and were left as they were "
                          "(defragmenting them would store them twice).")
+            if r.get("compressed"):
+                text += (f" {r['compressed']} compressed by btrfs were left as they were (its defragmenter cannot "
+                         "join compressed pieces).")
             if other > 0:
                 text += f" {other} could not be defragmented by the system's tool and were left as they were."
             self.status.setText(text + " Scan again to see the drive as it is now.")

@@ -197,7 +197,7 @@ class DefragAll(unittest.TestCase):
         r = frag.defrag_all("/d", seen.append, scan=lambda f, worst, stop: self.files(4), one=one)
         self.assertEqual(order, ["/d/f0", "/d/f1", "/d/f2", "/d/f3"])
         self.assertEqual(r, {"files": 4, "done": 3, "improved": 2, "skipped": 1, "pieces_before": 90,
-                             "pieces_after": 32, "stopped": False, "shared": 0})
+                             "pieces_after": 32, "stopped": False, "shared": 0, "compressed": 0})
         self.assertEqual([(e["index"], e["total"], e["skipped"]) for e in seen],
                          [(1, 4, False), (2, 4, True), (3, 4, False), (4, 4, False)])
         from disky import contract

@@ -102,6 +102,13 @@ def shared(ext):
     return any(len(e) > 3 and e[3] & SHARED for e in ext)
 
 
+def compressed(ext):
+    """True when every piece of the file is compressed (btrfs). The system's tool cannot join such pieces: the
+    kernel skips "extents already at its max capacity, this is mostly for compressed extents, which max cap is
+    only 128K" (fs/btrfs/defrag.c, BTRFS_MAX_COMPRESSED). Measured 2026-11-29: 101 pieces before and after."""
+    return bool(ext) and all(len(e) > 3 and e[3] & ENCODED for e in ext)
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -135,6 +142,9 @@ def defrag_file(path, run=proc.run, timeout=3600, stop=None):
     if shutil.which(tool[0]) is None:
         raise NotSupported(f"The system tool {tool[0]} is not installed.")
     stamp, ext = _stamp(path), extents(path)
+    if compressed(ext):
+        raise NotSupported(f"{path} is compressed by btrfs in pieces of at most 128 KiB, which its defragmenter "
+                           "leaves as they are, so defragmenting cannot help it.")
     if shared(ext):
         raise Shared(f"{path} shares its data with a snapshot or a copy. Defragmenting would store it a second "
                      "time and use more space, so it was left as it is.")
@@ -215,6 +225,7 @@ def scan_folder(folder, worst=50, stop=None, with_layout=False):
     other_mounts = mounts.below(folder)     # never looked at, not even their top folder
     out = {"files": 0, "fragmented_files": 0, "pieces": 0, "file_bytes": 0, "fragmented_bytes": 0, "skipped": 0,
            "shared_files": 0, "shared_bytes": 0,     # fragmented files shared with a snapshot or a copy
+           "compressed_files": 0, "compressed_bytes": 0,   # fragmented files compressed all through (btrfs)
            "skipped_files": []}                       # the first few that could not be read, and why
     top, spans, seen = [], [], set()
 
@@ -259,13 +270,18 @@ def scan_folder(folder, worst=50, stop=None, with_layout=False):
                 out["fragmented_files"] += 1
                 out["fragmented_bytes"] += used
                 common = shared(ext)
+                packed = not common and compressed(ext)
                 if common:
                     out["shared_files"] += 1
                     out["shared_bytes"] += used
-                top.append((n, used, path, common))
+                elif packed:
+                    out["compressed_files"] += 1
+                    out["compressed_bytes"] += used
+                top.append((n, used, path, common, packed))
                 if len(top) > 4 * worst:
                     top = sorted(top, reverse=True)[:worst]
-    out["worst"] = [{"pieces": n, "bytes": b, "path": p, "shared": c} for n, b, p, c in sorted(top, reverse=True)[:worst]]
+    out["worst"] = [{"pieces": n, "bytes": b, "path": p, "shared": c, "compressed": k}
+                    for n, b, p, c, k in sorted(top, reverse=True)[:worst]]
     if with_layout:
         vfs = os.statvfs(folder)
         out["layout"] = layout(spans, kind, vfs.f_blocks * vfs.f_frsize) + (kind,)
@@ -289,9 +305,11 @@ def defrag_all(folder, emit, stop=None, scan=None, one=None):
     """
     scan, one = scan or scan_folder, one or defrag_file
     everything = scan(folder, worst=10**9, stop=stop)["worst"]
-    found = [w for w in everything if not w.get("shared")]    # never handed to the tool: it would unshare them
+    # never handed to the tool: shared ones it would unshare, compressed ones it cannot join (see compressed())
+    found = [w for w in everything if not w.get("shared") and not w.get("compressed")]
     out = {"files": len(found), "done": 0, "improved": 0, "skipped": 0, "pieces_before": 0, "pieces_after": 0,
-           "stopped": False, "shared": len(everything) - len(found)}
+           "stopped": False, "shared": sum(1 for w in everything if w.get("shared")),
+           "compressed": sum(1 for w in everything if w.get("compressed") and not w.get("shared"))}
     for i, item in enumerate(found):
         if stop is not None and stop.is_set():
             out["stopped"] = True
