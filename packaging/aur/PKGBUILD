@@ -1,6 +1,6 @@
 # Maintainer: grumpybollocks <grumpybollocks@users.noreply.github.com>
 pkgname=disky-business
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Disk utility with a window: test a drive by filling and reading it back, speed, SMART in plain words, surface scan, defrag"
 arch=('any')
@@ -15,7 +15,7 @@ optdepends=('smartmontools: SMART through USB cases, self-tests, Deep scan and m
             'exfatprogs: check and repair exFAT'
             'dosfstools: check and repair FAT')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('be42c21572477206100041fe342b0be2b81df470d60f6d087023bb4d81ae1c77')
+sha256sums=('005ecf008b4f3d532d4c8de9489cbe3ea3be76f9f5d8a2e9d4647bd665542fc9')
 
 build() {
   cd "$pkgname-$pkgver"
