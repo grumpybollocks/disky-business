@@ -151,6 +151,8 @@ class CommandLine(unittest.TestCase):
         with Folder() as folder:
             if not safety.is_system_drive(folder):
                 self.skipTest("test folder is not on the system drive")
+            if safety.in_memory(folder):        # a memory folder gets its own words (tests/test_memory_folder.py)
+                self.skipTest("test folder is in memory (tmpfs), not on a drive")
             code, out = disky("test", folder, "--size", "1M")
             self.assertIn("Tip:", out)
             self.assertIn(code, (0, 2))
