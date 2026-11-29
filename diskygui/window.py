@@ -561,4 +561,5 @@ class MainWindow(QMainWindow):
         for page in self.pages:
             page.shutdown()
         self.admin.end()                                # the helper's input closes: it ends with the window
+        self._timer.stop()                              # no tips for a closed window (tests/test_timers.py)
         super().closeEvent(event)

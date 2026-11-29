@@ -27,9 +27,12 @@ class BlockMap(QWidget):
         self.cols = self.rows = 0
         self.placeholder = True
         self.set_look(theme or THEMES[DEFAULT_THEME], style)
+        # Runs only while the map is shown (showEvent / hideEvent): a closed window's map must not refresh while
+        # Python's garbage collector frees that window (a crash on Python 3.11, tests/test_timers.py), and a
+        # hidden tab's map has nothing to show.
         self._timer = QTimer(self)
+        self._timer.setInterval(33)
         self._timer.timeout.connect(self.refresh)
-        self._timer.start(33)
 
     # -- look ----------------------------------------------------------------------------------------------
     def set_look(self, theme, style=None, states=None):
@@ -98,6 +101,13 @@ class BlockMap(QWidget):
 
     def resizeEvent(self, _event):
         self.refresh()
+
+    def showEvent(self, _event):
+        self.refresh()                  # what changed while hidden, at once
+        self._timer.start()
+
+    def hideEvent(self, _event):
+        self._timer.stop()
 
     # -- for later layers (clicking a square) ----------------------------------------------------------------
     def square_at(self, x, y):
