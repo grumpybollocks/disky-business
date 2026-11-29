@@ -51,7 +51,8 @@ class SelfTestInTheBackground(unittest.TestCase):
         self.win.show()
         self.closing = []
         self.win.confirm_close = lambda text: self.closing.append(text) or True
-        self.addCleanup(self.win.close)
+        self.addCleanup(self.win.deleteLater)           # Qt takes the window apart itself, in its own order,
+        self.addCleanup(self.win.close)                 # before Python collects what is left (runs first)
         Actions.done = []
         for p in self.win.pages:
             p.panel.read_smart = lambda d: ([], "")
