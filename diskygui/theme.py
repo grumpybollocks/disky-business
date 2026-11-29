@@ -37,6 +37,7 @@ class Theme:
     tab_off: str = ""                            # fill of the other tabs ("" = the window colour)
     crisp_fonts: tuple = ()                      # fonts that read well without smoothing at font_px
     fallback_px: int = 0                         # size used, smoothed, when none of crisp_fonts is installed
+    title2: str = ""                             # flat looks: second colour, main button and bar fade into it
 
 
 # Classic grey desktop look of the late 1990s. A reconstruction of the general style only.
@@ -125,7 +126,24 @@ MODERN_DARK = Theme(
     tab_on="#5b9cff", tab_on_text="#5b9cff",
 )
 
-THEMES = {t.name: t for t in (MODERN, MODERN_DARK, W98, DARK, VIOLET)}
+# Neon night. Own colours, shared with the G910 and G510s keyboard apps: near-black, violet fading to cyan.
+NEON = Theme(
+    name="neon", label="Neon night",
+    face="#0e0f13", light="#262a33", shadow="#08090b", dark="#050608",
+    title="#7c5cff", title_text="#ffffff", text="#e8eaf0",
+    field="#16181d", field_text="#e8eaf0", map_bg="#16181d",
+    states={
+        "untouched": "#2a2e38", "written": "#7c5cff", "working": "#ffffff", "good": "#22d3a6",
+        "changed": "#ffc94a", "overwritten": "#22b8ee", "bad": "#ff5d73",
+    },
+    frag={"free": "#22252d", "other": "#6b7280", "whole": "#a5f3fc", "fragmented": "#ff8a4c"},
+    light2="#262a33", block_style="soft", frag_style="fine",
+    fonts=_MODERN_FONTS, font_px=14, smooth=True, bold_ui=False,
+    flat=True, border="#262a33", button="#1c1f26", hover="#252a35", muted="#9aa1b1", faint="#565d6c",
+    tab_on="#7c5cff", tab_on_text="#b9a8ff", title2="#22b8ee",
+)
+
+THEMES = {t.name: t for t in (MODERN, MODERN_DARK, NEON, W98, DARK, VIOLET)}
 DEFAULT_THEME = "modern"
 
 

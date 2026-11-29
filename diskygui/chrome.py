@@ -101,6 +101,8 @@ def flat_stylesheet(t):
     families = ", ".join(f'"{name}"' for name in t.fonts)
     down = _arrow("down", t, [(1, 3), (4, 6), (7, 3)])
     up = _arrow("up", t, [(1, 5), (4, 2), (7, 5)])
+    # One colour, or a fade from the first to the second when the look has two.
+    main = (f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {t.title}, stop:1 {t.title2})" if t.title2 else t.title)
     return f"""
 QWidget {{ background: {t.face}; color: {t.text}; font-family: {families}; font-size: {px}px; }}
 QLabel {{ background: transparent; }}
@@ -108,8 +110,8 @@ QPushButton {{ background: {t.button}; border: 1px solid {t.border}; border-radi
               min-width: 70px; }}
 QPushButton:hover {{ background: {t.hover}; border-color: {t.title}; }}
 QPushButton:pressed {{ background: {t.title}; color: {t.title_text}; }}
-QPushButton#primary {{ background: {t.title}; color: {t.title_text}; border-color: {t.title}; font-weight: bold; }}
-QPushButton#primary:hover {{ background: {t.title}; border-color: {t.text}; }}
+QPushButton#primary {{ background: {main}; color: {t.title_text}; border-color: {t.title}; font-weight: bold; }}
+QPushButton#primary:hover {{ background: {main}; border-color: {t.text}; }}
 QPushButton:disabled, QPushButton#primary:disabled {{ color: {t.faint}; background: {t.face};
                                                      border-color: {t.border}; }}
 QTabWidget::pane {{ border: none; border-top: 1px solid {t.border}; top: -1px; }}
@@ -142,7 +144,7 @@ QTableWidget::item {{ border-bottom: 1px solid {t.border}; }}
 #status {{ font-size: {px + 1}px; font-weight: bold; }}
 #verdict_title {{ font-size: {px + 6}px; font-weight: bold; }}
 QProgressBar {{ background: {t.border}; border: none; border-radius: 6px; }}
-QProgressBar::chunk {{ background: {t.title}; border-radius: 6px; }}
+QProgressBar::chunk {{ background: {main}; border-radius: 6px; }}
 #progressnote {{ color: {t.muted}; }}
 QCheckBox {{ spacing: 8px; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {t.muted}; border-radius: 4px;
@@ -172,6 +174,8 @@ def stylesheet(t):
     down = _arrow("down", t, [(1, 3), (4, 6), (7, 3)])
     px, bold = text_look(t)[0], ("bold" if t.bold_ui else "normal")
     families = ", ".join(f'"{name}"' for name in t.fonts)
+    # One colour, or a fade from the first to the second when the look has two.
+    main = (f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {t.title}, stop:1 {t.title2})" if t.title2 else t.title)
     return f"""
 QWidget {{ background: {t.face}; color: {t.text}; font-family: {families}; font-size: {px}px; }}
 QLabel {{ background: transparent; }}
