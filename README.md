@@ -25,7 +25,7 @@ Linux only. Works, not yet released.
 
 ![Surface scan: slow and unreadable blocks on the map (example drive)](docs/screenshots/surface.png)
 
-Six looks: Modern light and Modern dark (following your system), Neon night, Windows 98 style, Dark and Deep violet.
+Six looks: Neon night (the one you start with), Modern light, Modern dark, Windows 98 style, Dark and Deep violet.
 
 ## Safe by design
 

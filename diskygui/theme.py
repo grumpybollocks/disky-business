@@ -143,10 +143,10 @@ NEON = Theme(
     tab_on="#7c5cff", tab_on_text="#b9a8ff", title2="#22b8ee",
 )
 
-THEMES = {t.name: t for t in (MODERN, MODERN_DARK, NEON, W98, DARK, VIOLET)}
-DEFAULT_THEME = "modern"
+THEMES = {t.name: t for t in (NEON, MODERN, MODERN_DARK, W98, DARK, VIOLET)}
+DEFAULT_THEME = "neon"
 
 
 def default_theme(dark):
-    """The look a first start gets: the modern one, light or dark as the system is."""
-    return "modern-dark" if dark else "modern"
+    """The look a first start gets: Neon night, whether the system is light or dark."""
+    return DEFAULT_THEME

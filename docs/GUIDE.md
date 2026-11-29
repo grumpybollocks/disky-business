@@ -146,5 +146,5 @@ system's own password window directly.
 
 ## Looks
 
-The **Look** button switches between Modern light, Modern dark, Neon night, Windows 98 style, Dark and Deep violet. A first
-start takes Modern, light or dark as your system is set. The window remembers its look and its size.
+The **Look** button switches between Neon night, Modern light, Modern dark, Windows 98 style, Dark and Deep violet. A first
+start takes Neon night. The window remembers its look and its size.
