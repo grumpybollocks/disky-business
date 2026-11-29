@@ -40,8 +40,11 @@ Press **Start**. One 1 GiB file is written, measured four ways (reading and writ
 reads and writes in random places) and removed again. The four results are shown big, each with a bar; the
 graph below shows the speed along the file. Bars grow on a ten-fold scale, so a slow and a fast result both
 stay visible. On the drive your system runs from, other programs read and write at the same time, so the
-figures can differ from run to run (the app says so); run it twice to compare. On a quiet drive two runs agree
-within a few percent.
+figures can differ from run to run (the app says so); run it twice to compare. On a quiet drive the reading and
+writing in one go of two runs agree within a few percent. Small writes in random places can differ several-fold
+from run to run on some SSDs, which tidy up inside between runs (measured on a USB SSD: 1.1 to 3.7 MiB/s, and
+3.4 to 5.1 MiB/s with fio): run those a few times. A drive on a USB 2 link is held to about 40 MB/s; the box
+under the drive list says so.
 
 ## SMART: the drive's own health record
 
