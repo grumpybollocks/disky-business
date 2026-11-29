@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QLabel, Q
 from . import driveactions
 from . import drives as drives_mod
 from . import smart
+from . import usblink
 
 
 class _Box:
@@ -148,6 +149,7 @@ class DrivePanel(QWidget):
         self.refresh.clicked.connect(self.refresh_clicked)
         self.actions = driveactions                     # replaced in tests
         self.read_smart = smart.read                    # replaced in tests
+        self.usb_link = usblink.link                    # replaced in tests
         self.busy = False
         self.acting = False
         self.testing = {}                               # drives under a background job (a self-test), by device
@@ -396,16 +398,22 @@ class DrivePanel(QWidget):
     def health_lines(self, d):
         """Health, temperature and hours, then wear and warnings from the drive's SMART record."""
         if not d.smart and d.flash and d.health.state == "unknown":
-            return ["No health data: sticks and memory cards keep none."]
+            return ["No health data: sticks and memory cards keep none."] + self.link_lines(d)
         if not d.smart and d.usb and d.health.state == "unknown":
-            return ["No health data: this USB case does not pass it on."]
-        return d.health.lines()
+            return ["No health data: this USB case does not pass it on."] + self.link_lines(d)
+        return d.health.lines() + self.link_lines(d)
+
+    def link_lines(self, d):
+        """A line when the drive's USB link holds it back (a USB 2 port, cable or case); none otherwise."""
+        found = self.usb_link(d.device) if d.usb and d.device else None
+        line = usblink.words(*found) if found else None
+        return [line] if line else []
 
     def health_read(self, d, result):
         now = self.current_drive()
         if now is None or now.path != d.path or not isinstance(result, tuple):
             return                                      # another drive was picked meanwhile, or no answer
-        self.health.setText("\n".join(d.health.lines() + smart.brief(result[0])))
+        self.health.setText("\n".join(d.health.lines() + smart.brief(result[0]) + self.link_lines(d)))
 
     def choose_folder(self):
         path = QFileDialog.getExistingDirectory(self, "Folder on the drive", self.folder or "/")
