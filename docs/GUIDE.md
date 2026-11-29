@@ -109,8 +109,10 @@ does it by itself.
 
 On btrfs:
 
-- **Compressed files** (`compress=` mount option) are stored in 128 KiB pieces that lie one after another. They
-  are counted as one piece, not one per 128 KiB, so a compressed file is not called fragmented for nothing.
+- **Compressed files** (`compress=` mount option) are stored in pieces of at most 128 KiB. Pieces that lie one
+  after another count as one, so a compressed file is not called fragmented for nothing. When they do not, the
+  file is listed with "compressed" but not defragmented: btrfs's own tool leaves compressed pieces as they are
+  (the kernel skips them), so it could not help.
 - **Files shared with a snapshot or a copy** (Timeshift, Snapper, `cp --reflink`) are listed but never
   defragmented: defragmenting unshares them, and their data would be stored a second time. The scan says how many
   there are, and "Defragment all" offers only the others.

@@ -51,8 +51,8 @@ EVENTS = {
 # Fields added later within contract version 1: not every engine sends them, but when one is sent it must have
 # this type. A window reads them with a default.
 OPTIONAL = {
-    "frag_files": {"shared_files": INT, "shared_bytes": INT},
-    "defragall_result": {"shared": INT},
+    "frag_files": {"shared_files": INT, "shared_bytes": INT, "compressed_files": INT, "compressed_bytes": INT},
+    "defragall_result": {"shared": INT, "compressed": INT},
     "trim_info": {"auto_discard": BOOL},
 }
 FRAG_STATES = {"free", "whole", "fragmented", "other"}

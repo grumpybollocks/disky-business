@@ -104,6 +104,9 @@ class Printer:
                 self._say(f"{ev['shared_files']} of them ({human(ev['shared_bytes'])}) share their data with a "
                           "snapshot or a copy; defragall leaves them alone, because defragmenting would store them "
                           "a second time.")
+            if ev.get("compressed_files"):
+                self._say(f"{ev['compressed_files']} of them ({human(ev['compressed_bytes'])}) {'is' if ev['compressed_files'] == 1 else 'are'} compressed by btrfs; "
+                          "its defragmenter cannot join compressed pieces, so defragall leaves them alone.")
             if ev.get("skipped"):
                 self._say(f"{ev['skipped']} could not be read:")
                 for s in ev.get("skipped_files") or []:
@@ -112,7 +115,7 @@ class Printer:
                     self._say(f"  and {ev['skipped'] - len(ev.get('skipped_files') or [])} more")
             for w in ev.get("worst", [])[:20]:
                 self._say(f"  {w['pieces']} pieces  {human(w['bytes'])}  {w['path']}"
-                          + ("  (shared)" if w.get("shared") else ""))
+                          + ("  (shared)" if w.get("shared") else "") + ("  (compressed)" if w.get("compressed") else ""))
         elif kind == "defrag_progress":
             what = "skipped" if ev["skipped"] else f"{ev['before']} -> {ev['after']} pieces"
             self._say(f"[{ev['index']}/{ev['total']}] {what}  {ev['path']}")
@@ -120,6 +123,7 @@ class Printer:
             self._say(f"Defragmented {ev['done']} of {ev['files']} files: {ev['pieces_before']} pieces before, "
                       f"{ev['pieces_after']} after; content checked unchanged."
                       + (f" Left alone: {ev['shared']} shared with a snapshot or a copy." if ev.get("shared") else "")
+                      + (f" Left alone: {ev['compressed']} compressed." if ev.get("compressed") else "")
                       + (f" {ev['skipped']} the tool could not do." if ev["skipped"] else "")
                       + (" Stopped." if ev["stopped"] else ""))
         elif kind == "frag_summary":
