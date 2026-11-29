@@ -27,6 +27,7 @@ class EngineRunner(QObject):
         self.command = list(command or [sys.executable, "-m", "disky"])
         self._proc = None
         self._buf = b""
+        self._started = False                           # the engine said "start": its Stop handler is in place
         self.session = None                             # the window's AdminSession, when it has one
 
     def _via_session(self):
@@ -47,6 +48,7 @@ class EngineRunner(QObject):
             self.last_argv = list(s.prefix) + self.command + [mode, folder, "--json", "--stdin-stop", *extra]
             return s.start(self, mode, folder, *extra)
         self._buf = b""
+        self._started = False
         p = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONPATH", _ROOT + os.pathsep + env.value("PYTHONPATH", ""))
@@ -71,6 +73,10 @@ class EngineRunner(QObject):
             self.session.stop()
         elif self.running():
             self._proc.write(b"stop\n")
+            if not self._started:
+                # Still starting up: Python may not run disky/__main__.py yet, and a signal before its handler
+                # kills the engine (a crash, found 2026-11-29). The line above is enough: it reads it on start.
+                return
             try:
                 os.kill(self._proc.processId(), signal.SIGINT)
             except OSError:
@@ -101,6 +107,8 @@ class EngineRunner(QObject):
         if not isinstance(ev, dict) or "event" not in ev:
             self.problem.emit("not an engine event: " + text[:120])
             return
+        if ev["event"] == "start":
+            self._started = True
         if ev["event"] in EVENTS:                 # events from a newer engine are passed on unchecked
             found = problems(ev)
             if found:
