@@ -62,7 +62,7 @@ def has_test_files(folder):
         return False
 
 
-def test_plan(folder, statvfs=os.statvfs, files=None, system=None):
+def test_plan(folder, statvfs=os.statvfs, files=None, system=None, memory=None):
     """What pressing Start will do in this folder, in one plain paragraph. Nothing is written to find out."""
     from disky import engine, safety
     try:
@@ -81,6 +81,7 @@ def test_plan(folder, statvfs=os.statvfs, files=None, system=None):
                 "them. A new test can start once they are deleted.")
     free = vfs.f_bavail * vfs.f_frsize
     on_system = (system or safety.is_system_drive)(folder)
+    in_memory = (memory or safety.in_memory)(folder)
     keep = safety.system_reserve(vfs.f_blocks * vfs.f_frsize) if on_system else 0
     amount = max(0, free - keep)
     if amount < (1 << 20):
@@ -88,7 +89,10 @@ def test_plan(folder, statvfs=os.statvfs, files=None, system=None):
     text = (f"\"Start test\" fills the free space here ({drives_mod.size_text(amount)}) with test files, reads all "
             "of it back, and says whether the drive can be trusted. Your own files are not touched. The test "
             "files stay until you press \"Delete test files\".")
-    if on_system:
+    if in_memory:
+        text += (" This folder is in the computer's memory (a RAM disk), not on a drive, so the test checks memory "
+                 f"only; {drives_mod.size_text(keep)} is left free so the memory does not fill up.")
+    elif on_system:
         text += f" Your system runs from this drive, so {drives_mod.size_text(keep)} is left free."
     return text + " It takes from minutes to hours, depending on the drive."
 

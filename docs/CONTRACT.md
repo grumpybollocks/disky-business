@@ -59,7 +59,7 @@ Other exits: 3 for an `error` event.
 
 ## Warning and error codes
 
-`system_drive`, `short_file`, `stopped`, `test_file`, `kept_file` (a file with a test file's name but no test data in it; `clean` never removes it), `reserve_reached` (free space dropped during writing; writing stopped to keep the reserve), `missing_file` (a test file in the middle of the numbering is gone; counted as missing), `timeout` (a system tool ran past its time limit and was ended) (warnings); `no_folder`, `existing_files`, `os_error` (errors).
+`system_drive`, `memory_folder` (the folder is in the computer's memory, tmpfs or ramfs, not on a drive: the figures and the verdict are about memory; sent instead of `system_drive`, the reserve is kept), `short_file`, `stopped`, `test_file`, `kept_file` (a file with a test file's name but no test data in it; `clean` never removes it), `reserve_reached` (free space dropped during writing; writing stopped to keep the reserve), `missing_file` (a test file in the middle of the numbering is gone; counted as missing), `timeout` (a system tool ran past its time limit and was ended) (warnings); `no_folder`, `existing_files`, `os_error` (errors).
 
 ## Defragment all (added 2026-11-27, still contract version 1)
 

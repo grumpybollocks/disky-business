@@ -18,6 +18,12 @@ def mount_source(path, mountinfo="/proc/self/mountinfo"):
 MEMORY_FS = {"tmpfs", "ramfs", "devtmpfs"}
 
 
+def in_memory(path, mountinfo="/proc/self/mountinfo"):
+    """True when the folder lives in the computer's memory (tmpfs, ramfs): there is no drive there to test."""
+    from .mounts import holding
+    return holding(path, mountinfo)[1] in MEMORY_FS
+
+
 def is_system_drive(path, mountinfo="/proc/self/mountinfo", home=None):
     """True when the folder is on the device that holds / or the home folder, or lives in memory (tmpfs),
     where filling it would fill the computer's memory."""
