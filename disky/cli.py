@@ -41,6 +41,9 @@ _COMMAND_HINT = {("test", "stopped"): " Check them: disky verify <folder>   Remo
 
 
 NO_FILES = "No files with data here to scan."
+# A folder in memory (tmpfs, ramfs) is not a drive: said instead of "this drive runs your system".
+MEMORY_FOLDER = "This folder is in the computer's memory (a RAM disk), not on a drive"
+MEMORY_NOT_VERIFIED = "NOT VERIFIED. This folder is in the computer's memory, so there is no drive here to check."
 
 
 class Printer:
@@ -50,6 +53,7 @@ class Printer:
         self.as_json, self.out, self.err = as_json, out or sys.stdout, err or sys.stderr
         self.line_open = False
         self.mode = None
+        self.memory = False             # a memory_folder warning was seen: no drive to unplug or verify
 
     def __call__(self, ev):
         if self.as_json:
@@ -70,12 +74,13 @@ class Printer:
             self.err.flush()
             self.line_open = True
         elif kind in ("warning", "error"):
+            self.memory = self.memory or ev.get("code") == "memory_folder"
             self._say(ev["message"] + _COMMAND_HINT.get((self.mode, ev.get("code")), ""))
         elif kind == "blocks" and ev["state"] not in ("written", "good"):
             at = ev.get("first_bad_offset")
             self._say(f"Block {ev['first']}" + ("" if at is None else f" (at {human(at)})") + f": {ev['state']}")
         elif kind == "summary":
-            self._say(self.verdict(ev))
+            self._say(MEMORY_NOT_VERIFIED if self.memory and ev["verdict"] == "not_verified" else self.verdict(ev))
         elif kind == "trim_result":
             got = "" if ev["trimmed_bytes"] is None else f"{human(ev['trimmed_bytes'])} "
             self._say(f"Trimmed {got}on {ev['mount']}.")
@@ -208,14 +213,23 @@ class Printer:
 
 
 def _prepare(args, emit):
-    """Return the free space to leave. Warn when the folder is on the system drive."""
+    """Return the free space to leave. Warn when the folder is on the system drive or in memory."""
+    memory = safety.in_memory(args.folder)
     if args.keep_free is not None:
+        if memory:
+            emit({"event": "warning", "code": "memory_folder",
+                  "message": MEMORY_FOLDER + ": a test here checks memory, not a drive."})
         return args.keep_free
-    if safety.is_system_drive(args.folder):
+    if memory or safety.is_system_drive(args.folder):
         vfs = os.statvfs(args.folder)
         reserve = safety.system_reserve(vfs.f_blocks * vfs.f_frsize)
-        emit({"event": "warning", "code": "system_drive",
-              "message": tips.SYSTEM_DRIVE.format(free=human(reserve))})
+        if memory:
+            emit({"event": "warning", "code": "memory_folder",
+                  "message": MEMORY_FOLDER + f": a test here checks memory, not a drive. Leaving {human(reserve)} "
+                             "free so the memory does not fill up."})
+        else:
+            emit({"event": "warning", "code": "system_drive",
+                  "message": tips.SYSTEM_DRIVE.format(free=human(reserve))})
         return reserve
     return 0
 
@@ -284,9 +298,14 @@ _SPEED_WORDS = {"seq_write": "Writing in one go", "seq_read": "Reading in one go
 
 def _speed(args, emit, stop):
     keep = 0
-    if safety.is_system_drive(args.folder):
+    memory = safety.in_memory(args.folder)
+    if memory or safety.is_system_drive(args.folder):
         vfs = os.statvfs(args.folder)
         keep = safety.system_reserve(vfs.f_blocks * vfs.f_frsize)
+    if memory:
+        emit({"event": "warning", "code": "memory_folder",
+              "message": MEMORY_FOLDER + ": these figures are the memory's speed, not a drive's."})
+    elif keep:
         emit({"event": "warning", "code": "system_drive",
               "message": "This drive runs your system: programs reading and writing at the same time lower the "
                          "figures, so they can differ from run to run. Run it twice to compare."})
