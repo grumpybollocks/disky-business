@@ -94,9 +94,9 @@ class ModernLook(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_a_first_start_gets_the_modern_look_light_or_dark(self):
+    def test_a_first_start_gets_neon_night_light_or_dark(self):
         from diskygui.theme import default_theme
-        self.assertEqual((default_theme(False), default_theme(True)), ("modern", "modern-dark"))
+        self.assertEqual((default_theme(False), default_theme(True)), ("neon", "neon"))
         self.assertTrue(themes.THEMES["modern"].flat and themes.THEMES["modern-dark"].flat)
         self.assertFalse(themes.THEMES["w98"].flat or themes.THEMES["dark"].flat or themes.THEMES["violet"].flat)   # the old looks stay
 

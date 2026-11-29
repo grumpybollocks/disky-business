@@ -32,7 +32,13 @@ def verdict(rows):
     return "No warnings from the drive itself."
 
 
+TESTING = ("selftest", "following", "stopping")     # starting a self-test, following it, ending it early
+
+
 class SmartTab(TabBase):
+    BACKGROUND = ("following", "stopping")          # the drive tests itself: the other tabs stay free
+    BACKGROUND_WORDS = "self-test"
+    LOCK_FREE = ("stop_button",)                    # a self-test can be stopped while another tab works
     title = "SMART"
     NOTE = ""                           # the right-hand side already says "Choose a drive."
     USES_FOLDER = False
@@ -40,12 +46,15 @@ class SmartTab(TabBase):
     def __init__(self, theme, runner=None, tip=None, drives=None, parent=None):
         super().__init__(theme, runner, tip, drives, parent)
         self.read_smart = smart.read                    # replaced in tests
+        self.stop_wanted, self.test_note = False, ""
         self.wrap = admin_wrap                          # the password prompt; replaced in tests
         self.by_password = {}                           # drive -> rows read with smartctl in this session
+        self.reading = None                             # the drive whose SMART record is being read
         self.asked_drive = self.usb_data = self.deep_data = None
         self.deep_view = None
         self.rows = []
         about = QLabel(ABOUT)
+        about.setObjectName("intro")
         about.setWordWrap(True)
         box = QFrame()
         box.setObjectName("verdict")
@@ -72,6 +81,8 @@ class SmartTab(TabBase):
             self.glance_boxes.append((tile, value, name))
             tile.hide()
         self.table = QTableWidget(0, len(COLUMNS))
+        self.table.setShowGrid(not theme.flat)
+        self.table.horizontalHeader().sectionResized.connect(self.fit_rows)
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(self.table.fontMetrics().height() + 6)
@@ -128,7 +139,8 @@ class SmartTab(TabBase):
         self.update_buttons()
 
     def on_folder(self, _folder, _hint):
-        if self.mode is None:
+        d, asked = self.panel.current_drive(), self.asked_drive
+        if self.mode is None and (d is None or asked is None or d.path != asked.path):
             self.test_status.setText("")                # a self-test result belongs to the drive it ran on
         self.load()
 
@@ -141,24 +153,52 @@ class SmartTab(TabBase):
 
     def load(self):
         d = self.panel.current_drive()
+        if d is not None and d.smart:
+            if self.reading == d.path:
+                return                                  # already being read
+            self.reading = d.path
+            self.rows = []
+            self.answer.setText("Reading the drive...")
+            self.detail.setText("A drive that is asleep or struggling can take a while to answer.")
+            self.fill()
+            self.update_buttons()
+            read = self.read_smart                      # off the window's thread: a slow drive must not hold it up
+            self.panel.later(lambda: read(d), self.smart_read, d)
+            return
+        self.reading = None
+        self.show(d, *self.offline(d))
+
+    def smart_read(self, d, result):
+        if self.reading != d.path:
+            return
+        self.reading = None
+        now = self.panel.current_drive()
+        if now is None or now.path != d.path:
+            return                                      # another drive was picked meanwhile
+        self.show(d, *(result if isinstance(result, tuple) else ([], f"The drive did not answer: {result}")))
+
+    def offline(self, d):
+        """(rows, message) for a drive udisks gives no SMART for."""
         if d is None:
-            self.rows, msg = [], ""
+            return [], ""
+        if d.path in self.by_password:
+            rows = self.by_password[d.path]
+            # The health box said "no health data"; now there is some.
+            self.panel.health.setText("\n".join(["Read with the admin password:"]
+                                                + (smart.brief(rows) or ["No warnings."])))
+            return rows, ""
+        if d.flash:
+            return [], smart.NO_SMART_STICK + (
+                " If this is really a drive in a USB case, \"Read with admin password\" tries smartctl."
+                if d.device else "")
+        return [], smart.NO_SMART + (
+            " \"Read with admin password\" reads it with smartctl instead." if d.device else "")
+
+    def show(self, d, rows, msg):
+        self.rows = rows
+        if d is None:
             self.answer.setText("Choose a drive.")
         else:
-            if d.smart:
-                self.rows, msg = self.read_smart(d)
-            elif d.path in self.by_password:
-                self.rows, msg = self.by_password[d.path], ""
-                # The health box said "no health data"; now there is some.
-                self.panel.health.setText("\n".join(["Read with the admin password:"]
-                                                    + (smart.brief(self.rows) or ["No warnings."])))
-            elif d.flash:
-                self.rows, msg = [], smart.NO_SMART_STICK + (
-                    " If this is really a drive in a USB case, \"Read with admin password\" tries smartctl."
-                    if d.device else "")
-            else:
-                self.rows, msg = [], smart.NO_SMART + (
-                    " \"Read with admin password\" reads it with smartctl instead." if d.device else "")
             self.answer.setText(verdict(self.rows))
             if not msg:
                 main = sum(r.main for r in self.rows)
@@ -172,6 +212,7 @@ class SmartTab(TabBase):
     def fill(self):
         rows = sorted((r for r in self.rows if r.main or self.show_all.isChecked()), key=lambda r: not r.bad)
         self.table.setRowCount(len(rows))
+        self.table.setWordWrap(True)                    # "What it means" in full, on more lines if need be
         red = QColor(self.theme.states["bad"])
         figures = smart.glance(self.rows)
         for i, (tile, value, name) in enumerate(self.glance_boxes):
@@ -192,6 +233,7 @@ class SmartTab(TabBase):
                 if r.bad:
                     item.setForeground(red)
                 self.table.setItem(i, j, item)
+        self.table.resizeRowsToContents()
 
     def read_with_password(self):
         d = self.panel.current_drive()
@@ -234,25 +276,62 @@ class SmartTab(TabBase):
         if d is None or not d.smart or not d.device or self.mode is not None:
             return
         if self.confirm(f"Run a {kind} self-test on {d.model}?\n\nThe drive tests itself. {how_long} It only "
-                        "reads, and the drive stays usable, a little slower.\nDisky stays busy until it ends; "
-                        "\"Stop self-test\" ends it early.\n\n" + self.password_words()):
+                        "reads.\nThe other tabs stay usable for your other drives. Nothing else can be started on "
+                        "this drive until the test ends; \"Stop self-test\" ends it early.\n\n"
+                        + self.password_words()):
             self.error = self.test_result = None
+            self.asked_drive = self.background_drive = d    # its result belongs to this drive
+            self.stop_wanted, self.test_note = False, ""
             self.test_status.setText(f"Starting the {kind} self-test...")
             self.test_progress.show_progress(f"Starting the {kind} self-test", None, "", "")
             self.set_busy("selftest")
-            self.runner.start("selftest", d.device, "--kind", kind, wrap=self.wrap())
+            self.runner.start("selftest", d.device, "--kind", kind, "--start", wrap=self.wrap())
 
     def stop_test(self):
-        if self.mode == "selftest":
-            self.test_status.setText("Stopping the self-test...")
-            self.test_progress.show_stopping("Stopping the self-test...")
-            self.runner.stop()
+        """End the self-test early. That takes the admin helper for a moment: not while it does another job."""
+        if self.mode != "following" or self.stop_wanted:
+            return
+        s = self.runner.session
+        if s is not None and s.client is not None:
+            self.note_test("Another tab is using the admin rights just now. Stop the self-test when that job "
+                           "is done.")
+            return
+        if not (s is not None and s.is_open()) and not self.confirm(
+                "Stop the self-test?\n\nThe system will ask for the admin password for this."):
+            return
+        self.stop_wanted = True
+        self.test_progress.show_stopping("Stopping the self-test...")
+        self.runner.stop()                              # the follower ends; then the drive is told to stop
+
+    def stop_job(self):
+        if self.mode in self.BACKGROUND:                # Esc: end the test properly, not just stop watching it
+            self.stop_test()
+        else:
+            super().stop_job()
+
+    def note_test(self, words):
+        self.test_note = words
+        self.test_progress.left.setText(words)
+
+    def follow_test(self, note=""):
+        """Watch the self-test from here on. Needs no admin rights, so the admin helper is free for other jobs."""
+        d = self.background_drive
+        self.stop_wanted, self.error, self.test_result = False, None, None
+        self.continuing = True
+        self.set_busy("following")
+        self.test_progress.stopping = ""
+        self.note_test(note)
+        if not self.runner.start("selftest", d.device, "--follow"):
+            self.continuing = False
+            self.set_busy(None)
+            self.test_status.setText("The self-test could not be followed. It goes on inside the drive; read its "
+                                     "SMART record again later.")
 
     def on_event(self, ev):
         if ev.get("event") == "selftest_progress":
             self.test_status.setText(f"Self-test running: {ev.get('percent', 0)} %")
             self.test_progress.show_progress("Self-test running", ev.get("percent", 0),
-                                             "the drive is testing itself", "")
+                                             self.test_note or "the drive is testing itself", "")
         elif ev.get("event") == "selftest_result":
             self.test_result = ev
         elif ev.get("event") == "smart_deep":
@@ -263,7 +342,29 @@ class SmartTab(TabBase):
             self.error = ev.get("message") or "The engine reported an error."
 
     def on_finished(self, code, crash):
-        if self.mode == "selftest":
+        if self.mode == "selftest":                     # the start: from here on the drive tests itself
+            if not crash and not self.error and code == 0:
+                self.follow_test()
+                return
+            words = ("The self-test was not started. " + crash if crash else self.error
+                     or f"The self-test was not started (exit {code}).")
+            self.set_busy(None)
+            self.load()
+            self.test_status.setText(words)
+            return
+        if self.mode == "following" and self.stop_wanted and not self.test_result:
+            self.continuing = True                      # Stop was pressed: now tell the drive
+            self.set_busy("stopping")
+            self.error = None
+            if not self.runner.start("selftest", self.background_drive.device, "--abort", wrap=self.wrap()):
+                self.follow_test("It could not be stopped just now: the admin rights are in use.")
+            return
+        if self.mode == "stopping" and not self.test_result:
+            why = ("the admin password was not given" if code in (126, 127) else crash or self.error
+                   or f"exit {code}")                   # not stopped: it still runs, so go on watching it
+            self.follow_test(f"Not stopped ({why}). The test goes on.")
+            return
+        if self.mode in TESTING:
             if crash:
                 words = "The self-test was not followed to its end. " + crash
             elif self.error:
@@ -308,23 +409,30 @@ class SmartTab(TabBase):
         if problem:
             self.detail.setText(problem)
 
+    def fit_rows(self, *section):
+        """A column changed its width (the window, or a scroll bar that came or went): wrapped text needs its
+        rows measured again, or it is cut off."""
+        self.table.resizeRowsToContents()
+
     def update_buttons(self):
         d = self.panel.current_drive()
         self.usb_button.setVisible(bool(d and not d.smart and d.device))
         testable = bool(d and d.smart and d.device)
-        self.short_button.setVisible(testable and self.mode != "selftest")
-        self.long_button.setVisible(testable and self.mode != "selftest")
-        self.stop_button.setVisible(self.mode == "selftest")
-        self.test_progress.setVisible(self.mode == "selftest")
-        self.test_status.setVisible(self.mode != "selftest")
+        self.short_button.setVisible(testable and self.mode not in TESTING)
+        self.long_button.setVisible(testable and self.mode not in TESTING)
+        self.stop_button.setVisible(self.mode in TESTING)
+        self.stop_button.setEnabled(self.mode == "following")
+        self.test_progress.setVisible(self.mode in TESTING)
+        self.test_status.setVisible(self.mode not in TESTING)
         self.short_button.setEnabled(self.mode is None)
         self.long_button.setEnabled(self.mode is None)
         self.usb_button.setEnabled(self.mode is None)
-        self.deep_button.setVisible(bool(d and d.device))
+        self.deep_button.setVisible(bool(d and d.device and not d.flash))    # sticks and cards keep no such record
         self.deep_button.setEnabled(self.mode is None)
         self.again.setEnabled(self.mode is None and self.panel.current_drive() is not None)
         self.panel.set_busy(self.mode is not None)
 
     def set_theme(self, theme):
         self.theme = theme
+        self.table.setShowGrid(not theme.flat)          # the modern looks draw a thin line under each row instead
         self.fill()

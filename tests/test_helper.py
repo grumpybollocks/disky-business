@@ -21,13 +21,16 @@ class Requests(unittest.TestCase):
         self.assertEqual(helper.request(ask("selftest", "sdb", ["--kind", "long"])),
                          ["selftest", "sdb", "--json", "--kind", "long"])
         self.assertEqual(helper.request(ask("fsrepair", "sdb1", ["--yes"])), ["fsrepair", "sdb1", "--json", "--yes"])
-        self.assertEqual(sorted(helper.ALLOWED), ["fragscan", "fscheck", "fsrepair", "selftest", "smart", "trim"])
+        self.assertEqual(sorted(helper.ALLOWED), ["fragscan", "fscheck", "fsrepair", "selftest", "smart", "surface", "trim"])
 
     def test_everything_else_is_refused(self):
         bad = [ask(c) for c in ("test", "write", "clean", "speed", "defrag", "verify", "helper", "", "rm", None)]
         bad += [ask("trim", t) for t in ("-rf", "--json", "", "a\nb", "a\0b", 5, None, ["/x"])]
         bad += [ask("trim", "/x", o) for o in (["--size", "1G"], ["--yes"], ["--kind", "short"], "--yes", [5])]
-        bad += [ask("selftest", "sdb", o) for o in (["--kind"], ["--kind", "extended"], ["--kind", "--yes"])]
+        bad += [ask("selftest", "sdb", o) for o in (["--kind"], ["--kind", "extended"], ["--kind", "--yes"],
+                                                    ["--follow"], ["--start", "x"])]
+        self.assertEqual(helper.request(ask("selftest", "sdb", ["--kind", "long", "--start"]))[-1], "--start")
+        self.assertEqual(helper.request(ask("selftest", "sdb", ["--abort"]))[-1], "--abort")
         bad += ["not json", "[1, 2]", '"trim"', ask("trim", "/" + "x" * 9000)]
         for line in bad:
             with self.assertRaises(helper.Refused, msg=line[:60]):

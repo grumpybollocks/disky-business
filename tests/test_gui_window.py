@@ -218,7 +218,10 @@ class Window(unittest.TestCase):
         proc = tab.runner._proc
         self.assertIsNotNone(proc)
         pid = proc.processId()
+        asked = []
+        self.win.confirm_close = lambda text: asked.append(text) or True      # the user says: yes, close
         self.win.close()
+        self.assertEqual(len(asked), 1)                                       # and was asked first
         end = time.monotonic() + 5
         while os.path.exists(f"/proc/{pid}") and open(f"/proc/{pid}/stat").read().split()[2] != "Z":
             self.assertLess(time.monotonic(), end, "the engine was left running")
@@ -289,9 +292,11 @@ class Window(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             tab.set_folder(folder)
             self.assertIs(tab.stack.currentWidget(), tab.plan)          # shown as soon as a drive is picked
+            self.assertTrue(tab.panel.settle())
             self.assertIn("\"Start test\" fills the free space here", tab.plan.text())
             open(os.path.join(folder, "1.h2w"), "w").close()
             tab.set_folder(folder)
+            self.assertTrue(tab.panel.settle())
             self.assertIn("already holds 1 Disky test file from", tab.plan.text())
         self.assertEqual((tab.go.text(), tab.check.text(), tab.remove.text()),
                          ("Start test", "Check test files again", "Delete test files"))

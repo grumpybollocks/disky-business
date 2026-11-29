@@ -13,15 +13,16 @@ from disky import advice, tips
 
 from . import drives as drives_mod
 from .chrome import font as theme_font, stylesheet
-from .drivepanel import DrivePanel
+from .drivepanel import LOOKING, DrivePanel
 from .mapmodel import MapModel
 from .mapwidget import BlockMap
 from .runner import EngineRunner
 from .adminsession import AdminSession
-from .caretab import CareTab
+from .maintenancetab import MaintenanceTab
 from .defragtab import DefragTab
 from .smarttab import SmartTab
 from .speedtab import SpeedTab
+from .surfacetab import SurfaceTab
 from .tabbase import TabBase
 from .icons import dress
 from .theme import DEFAULT_THEME, THEMES, default_theme
@@ -47,12 +48,30 @@ def time_text(seconds):
     return f"{round(seconds / 60)} min left" if seconds >= 90 else f"{int(seconds)} s left"
 
 
+START_TIP = "Fill the drive's free space with test files, then read all of it back"
+OLD_FILES_TIP = ("Test files from an earlier test are still here. \"Check test files again\" reads them back; "
+                 "\"Delete test files\" removes them. Then a new test can start.")
+
+
+def has_test_files(folder):
+    """True when Disky test files from an earlier test lie in this folder."""
+    from disky import engine
+    try:
+        return bool(engine.test_files(folder))
+    except OSError:
+        return False
+
+
 def test_plan(folder, statvfs=os.statvfs, files=None, system=None):
     """What pressing Start will do in this folder, in one plain paragraph. Nothing is written to find out."""
     from disky import engine, safety
     try:
-        there = (files or engine.test_files)(folder)
-        vfs = statvfs(folder)
+        exists = os.path.isdir(folder)
+        there = (files or engine.test_files)(folder) if exists or files else []
+        where = folder
+        while not exists and where != os.path.dirname(where) and not os.path.isdir(where):
+            where = os.path.dirname(where)          # our own folder is made on Start: its drive is its parent's
+        vfs = statvfs(where)
     except OSError:
         return "Press \"Start test\" to test this drive."
     if there:
@@ -82,6 +101,7 @@ class TestTab(TabBase):
     def __init__(self, theme, runner=None, tip=None, drives=None, parent=None):
         super().__init__(theme, runner, tip, drives, parent)
         self.model = MapModel()
+        self.map_of = ""                                # the folder the map was drawn for
         self.summary = None
         self.verdict_state = None
         self.drive_list, self.health, self.refresh = self.panel.drive_list, self.panel.health, self.panel.refresh
@@ -124,7 +144,9 @@ class TestTab(TabBase):
         self.plan_of = test_plan                        # replaced in tests
         self.go = QPushButton("Start test")
         self.go.setObjectName("primary")                # the main action of the tab
-        self.go.setToolTip("Fill the drive's free space with test files, then read all of it back")
+        self.go.setToolTip(START_TIP)
+        self.old_of = has_test_files                    # replaced in tests
+        self.old_files = False
         self.go.clicked.connect(self.start_or_stop)
         self.remove = QPushButton("Delete test files")
         self.remove.setToolTip("Delete the test files Disky wrote here, after asking. Nothing else is deleted")
@@ -142,6 +164,7 @@ class TestTab(TabBase):
         bottom.addLayout(buttons)
 
         caption = QLabel("Test map: every part of the drive is written, then read back")
+        caption.setObjectName("heading")
         caption.setObjectName("caption")
         right = QVBoxLayout()
         right.addWidget(caption)
@@ -160,18 +183,36 @@ class TestTab(TabBase):
 
     # -- actions -------------------------------------------------------------------------------------------
     def on_folder(self, _folder, hint):
+        if self.mode is None and hint != LOOKING and _folder != self.map_of:
+            self.map_of = _folder                       # the map belongs to the drive it was drawn for
+            self.model.reset()
+            self.model.version += 1
         if self.mode is None and _folder:
-            self.plan.setText(self.plan_of(_folder))
+            self.plan.setText(LOOKING)                  # the drive may be slow: it answers off this thread
             self.stack.setCurrentWidget(self.plan)
+            plan_of, old_of = self.plan_of, self.old_of
+            self.plans = getattr(self, "plans", 0) + 1     # only the newest answer counts
+            self.old_files = False
+            self.panel.later(lambda: (plan_of(_folder), old_of(_folder)), self.plan_read, _folder, self.plans)
         elif self.mode is None and hint:
             self.stack.setCurrentWidget(self.status)
             self.status.setText(hint)
         self.update_buttons()
 
+    def plan_read(self, folder, number, result):
+        if self.mode is None and self.folder == folder and number == self.plans:
+            text, old = result if isinstance(result, tuple) else (None, False)
+            self.plan.setText(text if isinstance(text, str) else "Press \"Start test\" to test this drive.")
+            self.old_files = bool(old)                  # test files from before: check or delete them first
+            self.update_buttons()
+
     def update_buttons(self):
         busy = self.mode is not None
         self.go.setText("Stop test" if self.mode in RUNS else "Start test")
-        self.go.setEnabled(bool(self.folder) and self.mode != "clean")
+        # No new test over old test files: the plan under the map says to check or delete them first.
+        self.go.setEnabled(bool(self.folder) and self.mode != "clean"
+                           and not (self.mode is None and getattr(self, "old_files", False)))
+        self.go.setToolTip(OLD_FILES_TIP if self.mode is None and getattr(self, "old_files", False) else START_TIP)
         self.remove.setEnabled(bool(self.folder) and not busy)
         self.check.setEnabled(bool(self.folder) and not busy)
         self.panel.set_busy(busy)
@@ -260,6 +301,14 @@ class TestTab(TabBase):
         else:
             self._verdict(*self._judge(code))
         self.set_busy(None)
+        folder, old_of = self.folder, self.old_of
+        if folder:                                      # a test leaves its files, Delete takes them away:
+            self.panel.later(lambda: old_of(folder), self.old_read, folder)     # look again, off this thread
+
+    def old_read(self, folder, result):
+        if self.folder == folder and self.mode is None:
+            self.old_files = result is True
+            self.update_buttons()
 
     def _judge(self, code):
         s = self.summary or {}
@@ -309,8 +358,16 @@ def system_is_dark():
 TIP_SECONDS = 30            # how long one tip stays; long enough to read it and get the joke
 
 
+ADMIN_TIP = ("The password was given once for this session. End it now; the next admin job asks again. It also "
+             "ends when you close the app")
+CLOSE_DRIVE = ("A drive is being mounted, unmounted or looked at right now. Closing the window now can leave that "
+               "half done. Close anyway?")
+CLOSE_REPAIR = ("A repair is running. Stopping it half way can leave the file system worse than before. Wait "
+                "until it has finished. Close anyway?")
+
+
 class MainWindow(QMainWindow):
-    TABS = (TestTab, SpeedTab, SmartTab, DefragTab, CareTab)
+    TABS = (TestTab, SpeedTab, SmartTab, SurfaceTab, DefragTab, MaintenanceTab)
 
     def __init__(self, theme=None, runner=None, drives=None, runners=None, admin=None):
         runners = dict(runners or {})
@@ -338,8 +395,7 @@ class MainWindow(QMainWindow):
         self.admin = admin or AdminSession(parent=self)
         self.admin.changed.connect(self.on_admin)
         self.admin_button = QPushButton("Admin session open: End")
-        self.admin_button.setToolTip("The password was given once for this session. End it now; the next admin "
-                                     "job asks again. It also ends when you close the app")
+        self.admin_button.setToolTip(ADMIN_TIP)
         self.admin_button.clicked.connect(self.end_admin)
         self.admin_button.hide()
         for cls in self.TABS:
@@ -368,6 +424,7 @@ class MainWindow(QMainWindow):
         dress(self, self.theme)
         self._tip_no = int.from_bytes(os.urandom(2), "big") % len(tips.TIPS)
         self._held = False
+        self.confirm_close = self.ask_close             # replaced in tests
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.next_tip)
         self._timer.start(TIP_SECONDS * 1000)
@@ -381,30 +438,64 @@ class MainWindow(QMainWindow):
         self.setFont(f)
 
     def on_tab(self, index):
-        """The drive picked on one tab is the drive on the next. While a tab works, no other can be opened,
-        also not with the keyboard (Ctrl+Tab), so two jobs never run at once."""
-        busy = next((i for i, p in enumerate(self.pages) if p.mode is not None), None)
-        if busy is not None and index != busy:
-            self.tabs.blockSignals(True)
-            self.tabs.setCurrentIndex(busy)
-            self.tabs.blockSignals(False)
+        """The drive picked on one tab is the drive on the next. While a tab works the others can be looked at
+        but are locked; such a tab takes the drive over when the work is done."""
+        if any(p.working for p in self.pages):
             return
-        self.pages[index].panel.adopt(self.pages[self._tab].panel)
+        if self.pages[index].mode is None:              # a tab with a background job keeps the drive it runs on
+            self.pages[index].panel.adopt(self.pages[self._tab].panel)
         if self._held and index != self._tab:           # a message from the last tab means nothing on this one
             self._held = False
             self.next_tip()
         self._tab = index
 
+    def keyPressEvent(self, event):
+        """F5 reads the drive list again, Esc stops the job in hand (never a repair), Ctrl+Q closes (asking
+        first if a job runs). Handled here, with no extra objects to keep alive."""
+        key, ctrl = event.key(), bool(event.modifiers() & Qt.ControlModifier)
+        if key == Qt.Key_F5:
+            self.key_refresh()
+        elif key == Qt.Key_Escape:
+            self.key_stop()
+        elif key == Qt.Key_Q and ctrl:
+            self.close()
+        else:
+            super().keyPressEvent(event)
+
+    def key_refresh(self):
+        panel = self.pages[self.tabs.currentIndex()].panel
+        if panel.refresh.isEnabled():
+            panel.refresh_clicked()
+
+    def key_stop(self):
+        self.pages[self.tabs.currentIndex()].stop_job()
+
     def on_admin(self, is_open):
         self.admin_button.setVisible(is_open)
 
     def end_admin(self):
-        if not any(p.mode is not None for p in self.pages):     # never under a running job
+        if not any(p.working for p in self.pages):              # never under a running job
             self.admin.end()
 
     def on_busy(self, busy):
-        """One job at a time: while a tab works, the others cannot be opened."""
-        self.tabs.tabBar().setEnabled(not busy)
+        """One job at a time: while a tab works, the others can be looked at and nothing more."""
+        worker = next((p for p in self.pages if p.working), None)
+        for page in self.pages:
+            page.set_locked(worker.title if worker is not None and page is not worker else None)
+        testing = {}
+        for page in self.pages:
+            d = page.background()
+            if d is not None and d.device:
+                testing[d.device] = (page.title, page.BACKGROUND_WORDS)
+        for page in self.pages:
+            page.panel.testing = testing
+            page.set_testing({} if page.background() is not None else testing)
+        working = worker is not None or self.admin.client is not None
+        if not working and self.tabs.currentIndex() != self._tab:
+            self.on_tab(self.tabs.currentIndex())       # the tab looked at meanwhile now takes the drive over
+        self.admin_button.setEnabled(not working)       # it cannot end under a running job: say so, not nothing
+        self.admin_button.setToolTip("A job is running: the admin session can be ended when it is done." if working
+                                     else ADMIN_TIP)
         dress(self, self.theme)                         # Start became Stop, or the other way round
 
     def _label_theme_button(self):
@@ -438,7 +529,29 @@ class MainWindow(QMainWindow):
             self._held = True
             self.tip_line.setText(text)
 
+    def ask_close(self, text):
+        return QMessageBox.question(self, "Close Disky Business?", text, QMessageBox.Yes | QMessageBox.No,
+                                    QMessageBox.No) == QMessageBox.Yes
+
     def closeEvent(self, event):
+        busy = next((p for p in self.pages if p.working), None)
+        behind = next((p for p in self.pages if p.background() is not None), None)
+        if busy is None and behind is not None:
+            if not self.confirm_close(f"A {behind.BACKGROUND_WORDS} is running inside {behind.background().model}. "
+                                      "It goes on by itself after this window closes; its result is then in the "
+                                      "drive's own record (SMART tab, Deep scan). Close?"):
+                event.ignore()
+                return
+        if busy is not None:
+            if busy.mode == "repair":
+                text = CLOSE_REPAIR
+            elif busy.mode is not None:
+                text = f"The {busy.title} tab is still working ({busy.mode}). Closing the window stops it. Close anyway?"
+            else:
+                text = CLOSE_DRIVE
+            if not self.confirm_close(text):
+                event.ignore()
+                return
         if self.remember and not self.isMaximized():
             QSettings("disky-business", "disky-business").setValue("size", self.size())
         for page in self.pages:

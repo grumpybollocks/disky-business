@@ -8,7 +8,7 @@ import stat
 import sys
 import threading
 
-from . import __version__, advice, engine, exfat, frag, fscare, helper, mounts, proc, safety, selftest, smartdeep, smartread, speed, tips, trim
+from . import __version__, advice, engine, exfat, frag, fscare, helper, mounts, proc, safety, selftest, smartdeep, smartread, speed, surface, tips, trim
 
 EXIT = {"good": 0, "bad": 1, "not_verified": 2, "nothing_to_check": 3, "stopped": 130}
 _UNITS = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
@@ -125,6 +125,21 @@ class Printer:
                 self._say(f"  {w['pieces']} pieces  {human(w['bytes'])}  {w['path']}")
         elif kind == "fs_result":
             self._say(f"{ev['action'].capitalize()} of {ev['device']} ({ev['fs']}): {ev['message']}")
+        elif kind == "surface_start":
+            self._say(f"Reading {ev['device']}: {human(ev['total_bytes'])}, block by block. Nothing is written."
+                      + ("" if ev["direct"] else " (This drive is read through the system's cache.)"))
+        elif kind == "surface_progress":
+            pct = 100 * ev["done_bytes"] / ev["total_bytes"] if ev["total_bytes"] else 0
+            self.err.write(f"\r  {pct:5.1f} %  {ev['mib_per_s']:7.1f} MiB/s   ")
+            self.err.flush()
+            self.line_open = True
+        elif kind == "surface_blocks" and ev["state"] != "fast":
+            self._say(f"  {ev['state'].replace('_', ' ')}: {ev['count']} block(s) from {ev['first']} MiB")
+        elif kind == "surface_result":
+            b = ev["blocks"]
+            self._say(("Stopped early. " if ev["stopped"] else "")
+                      + f"{ev['device']}: {b.get('fast', 0)} blocks fast, {b.get('slow', 0)} slow, "
+                      f"{b.get('very_slow', 0)} very slow, {b.get('unreadable', 0)} unreadable. Slowest block: {ev['slowest_ms']} ms.")
         elif kind == "selftest_progress":
             self.err.write(f"\rSelf-test running: {ev['percent']} %   ")
             self.err.flush()
@@ -377,20 +392,53 @@ def _smart(args, emit, stop):
 
 
 def _selftest(args, emit, stop):
+    """Whole (start, follow, stop aborts), or one step of it for the window: --start, --follow, --abort."""
     try:
-        ok, status = selftest.run_test(args.folder, args.kind, emit, stop)
+        if args.start:
+            selftest.start(args.folder, args.kind)
+            emit({"event": "selftest_progress", "status": "inprogress", "percent": 0})
+            emit({"event": "done"})
+            return 0
+        if args.abort:
+            selftest.abort(args.folder)
+            ok, status = None, "aborted"
+        elif args.follow:
+            ok, status = selftest.follow(args.folder, emit, stop)
+            if status == "left":                    # told to stop following: the test goes on inside the drive
+                emit({"event": "done"})
+                return 130
+        else:
+            ok, status = selftest.run_test(args.folder, args.kind, emit, stop)
     except selftest.Refused as e:
         emit({"event": "error", "code": "refused", "message": str(e)})
         return 3
     words = selftest.RESULT.get(status, (None, f"The drive reports: {status or 'nothing'}."))[1]
     emit({"event": "selftest_result", "kind": args.kind, "status": status, "ok": ok, "message": words})
     emit({"event": "done"})
-    return 130 if status == "aborted" and stop.is_set() else 0 if ok else 1
+    return 130 if status == "aborted" and (args.abort or stop.is_set()) else 0 if ok else 1
+
+
+def _surface(args, emit, stop):
+    try:
+        r = surface.scan(args.folder, emit, stop)
+    except PermissionError as e:
+        emit({"event": "error", "code": "needs_admin", "message": str(e)})
+        return 3
+    except (ValueError, OSError) as e:
+        emit({"event": "error", "code": "refused", "message": str(e)})
+        return 3
+    emit({"event": "done", "stopped": r["stopped"]})
+    return 130 if r["stopped"] else 1 if r["blocks"]["unreadable"] else 0
 
 
 def _selftest_options(s):
     s.add_argument("--kind", choices=sorted(selftest.KINDS), default="short",
                    help="short (a few minutes) or long (the whole surface; can take hours)")
+    step = s.add_mutually_exclusive_group()
+    step.add_argument("--start", action="store_true", help="only start the test; the drive goes on by itself")
+    step.add_argument("--follow", action="store_true",
+                      help="only follow a test that is running (needs no admin rights; stopping leaves it running)")
+    step.add_argument("--abort", action="store_true", help="only end the test that is running")
 
 
 def _fscare(args, emit, stop):
@@ -400,7 +448,8 @@ def _fscare(args, emit, stop):
                          "run fscheck to see whether it is needed, then add --yes."})
         return 3
     try:
-        r = fscare.act("check" if args.cmd == "fscheck" else "repair", args.folder)
+        r = fscare.act("check" if args.cmd == "fscheck" else "repair", args.folder,
+                       expect=fscare.expected(args.expect))
     except fscare.Refused as e:
         emit({"event": "error", "code": "refused", "message": str(e)})
         return 3
@@ -409,8 +458,14 @@ def _fscare(args, emit, stop):
     return 0 if r["ok"] else 1
 
 
+def _expect_option(s):
+    s.add_argument("--expect", metavar="FS:SIZE", default="",
+                   help="only if the partition has this file system and size in bytes (what was confirmed)")
+
+
 def _repair_options(s):
     s.add_argument("--yes", action="store_true", help="really repair: I have a copy of what matters")
+    _expect_option(s)
 
 
 def _is_block_device(path):
@@ -495,13 +550,16 @@ COMMANDS = {c.name: c for c in (
             "checked after each (btrfs, ext4, XFS)", _defragall),
     Command("trim", "tell the drive which space is free (the system's fstrim; needs admin rights)", _trim),
     Command("helper", "the admin helper the window keeps for a session: runs trim, fragscan, smart, selftest, "
-            "fscheck and fsrepair on request (see disky/helper.py)", _helper, target="any",
+            "surface, fscheck and fsrepair on request (see disky/helper.py)", _helper, target="any",
             target_help="a name for the session; not used"),
     Command("smart", "read-only: the drive's SMART record through smartctl (needs admin rights; for USB cases "
             "and the deep scan)", _smart, _smart_options, target="any", target_help="the drive, e.g. sdX"),
     Command("selftest", "let the drive run its own SMART self-test and follow it (the system asks for the "
             "admin password)", _selftest, _selftest_options, target="any", target_help="the drive, e.g. sdX"),
+    Command("surface", "read-only: read the whole drive, time every block, report slow and unreadable ones "
+            "(needs admin rights; can take hours)", _surface, target="any", target_help="the drive, e.g. sdX"),
     Command("fscheck", "read-only: is this partition's file system sound? (the system's own tool)", _fscare,
+            _expect_option,
             target="any", target_help="the partition, e.g. sdX1; it must not be mounted"),
     Command("fsrepair", "repair this partition's file system with the system's own tool; it CHANGES the drive",
             _fscare, _repair_options, target="any", target_help="the partition, e.g. sdX1; it must not be mounted"),

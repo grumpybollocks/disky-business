@@ -1,0 +1,36 @@
+# Maintainer: grumpybollocks <grumpybollocks@users.noreply.github.com>
+pkgname=disky-business
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Disk utility with a window: test a drive by filling and reading it back, speed, SMART in plain words, surface scan, defrag"
+arch=('any')
+url="https://github.com/grumpybollocks/disky-business"
+license=('GPL-3.0-or-later')
+depends=('python' 'python-numpy' 'pyside6' 'udisks2' 'polkit' 'systemd' 'util-linux' 'hicolor-icon-theme')
+makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+optdepends=('smartmontools: SMART through USB cases, self-tests, Deep scan and makers names for SMART items'
+            'e2fsprogs: defragment and check ext4'
+            'btrfs-progs: defragment btrfs'
+            'xfsprogs: defragment XFS'
+            'exfatprogs: check and repair exFAT'
+            'dosfstools: check and repair FAT')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('be42c21572477206100041fe342b0be2b81df470d60f6d087023bb4d81ae1c77')
+
+build() {
+  cd "$pkgname-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  QT_QPA_PLATFORM=offscreen HOME="$srcdir/home" python -B -m unittest discover -s tests
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 packaging/disky-business.desktop "$pkgdir/usr/share/applications/disky-business.desktop"
+  install -Dm644 packaging/disky-business.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/disky-business.svg"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

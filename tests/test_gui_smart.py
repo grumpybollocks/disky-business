@@ -128,7 +128,7 @@ class Reader(unittest.TestCase):
                    [193, "load-cycle-count", 50, 1, 1, 0, 366_830, 1, {}],             # score 1 of 100
                    [194, "temperature-celsius-2", 34, 34, 51, 0, 307_150, 4, {}],
                    [241, "total-lbas-written", 0, 100, 253, 0, 2_037_772_822_901, 7, {}]]  # "MB": 2 EB, wrong
-        st = Drive("ST1000EX001-0EX000", 2_000_398_934_016, "HDD", False, Health(), path="/x", smart="ata")
+        st = Drive("ST1000EX001-0EX000", 2_000_000_000_000, "HDD", False, Health(), path="/x", smart="ata")
         rows, _ = smart.read(st, run=answer(seagate), names_of=lambda *d: {})
         other, _ = smart.read(drive(), run=answer(seagate), names_of=lambda *d: {})     # not a Seagate model
         self.assertEqual({x.name: x.value for x in other}["Commands that timed out"], "4 296 933 408")
@@ -145,7 +145,7 @@ class Reader(unittest.TestCase):
         self.assertEqual(r["Raw read error rate"].status, "OK")
 
     def test_a_stick_is_told_it_keeps_no_record_not_blamed_on_a_case(self):
-        stick = Drive("EXAMPLE STICK", 61_904_781_312, "stick", True, Health(), path="/x", smart="")
+        stick = Drive("EXAMPLE STICK", 62_000_000_000, "stick", True, Health(), path="/x", smart="")
         case = Drive("USB SSD", 120_040_980_480, "SSD", True, Health(), path="/y", smart="")
         self.assertEqual(smart.read(stick, run=lambda *a, **k: self.fail("nothing to ask")), ([], smart.NO_SMART_STICK))
         self.assertEqual(smart.read(case, run=lambda *a, **k: self.fail("nothing to ask")), ([], smart.NO_SMART))
@@ -247,6 +247,7 @@ class Tab(unittest.TestCase):
         tab.panel.read_smart = tab.read_smart                # the health box too: never the real system
         self.assertEqual((tab.answer.text(), tab.again.isEnabled()), ("Choose a drive.", False))   # nothing picked
         tab.panel.drive_list.setCurrentRow(0)
+        self.assertTrue(tab.panel.settle())
         self.assertEqual(tab.answer.text(), "The drive says it is failing. Copy your files off it now.")
         self.assertEqual(tab.table.rowCount(), 8)                       # the 8 that matter
         self.assertIn('the other 2', tab.detail.text())
@@ -276,6 +277,7 @@ class Tab(unittest.TestCase):
         tab.read_smart = lambda d: smart.read(d, run=answer(NVME))
         tab.panel.read_smart = tab.read_smart
         tab.panel.drive_list.setCurrentRow(0)
+        self.assertTrue(tab.panel.settle())
         self.assertTrue(all(tab.table.isColumnHidden(c) for c in (3, 4, 5)))
         self.assertEqual([n.text() for t, v, n in tab.glance_boxes if not t.isHidden()],
                          ["Life used", "Temperature", "Data written", "Times switched on"])
@@ -364,10 +366,12 @@ class Tab(unittest.TestCase):
         self.assertIn("can take hours", asked[0])
         self.assertIn("admin password", asked[0])
         tab.confirm = lambda text: True
+        ran, real = [], tab.runner.start
+        tab.runner.start = lambda *a, **k: ran.append(a) or real(*a, **k)
         tab.short_button.click()
         self.assertEqual(tab.mode, "selftest")
         self.finish(tab)
-        self.assertEqual(tab.runner.last_argv[-6:], ["selftest", "sdy", "--json", "--stdin-stop", "--kind", "short"])
+        self.assertEqual(ran, [("selftest", "sdy", "--kind", "short", "--start"), ("selftest", "sdy", "--follow")])
         self.assertEqual(tab.test_status.text(), "Self-test: Passed: the drive found no problem.")
         tab.panel.drive_list.setCurrentRow(0)
         self.assertEqual(tab.test_status.text(), "")               # not shown beside another drive

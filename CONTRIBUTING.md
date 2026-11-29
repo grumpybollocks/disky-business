@@ -32,11 +32,25 @@ scheme or an engine command is one entry ([docs/BRICKS.md](docs/BRICKS.md)).
 
 ## Known limits
 
-- The SMART table and the Care tab's checks before a job still wait for the system for a moment; a sleeping
-  drive can make that a few seconds. (Mount, Unmount, Safely remove and the health box no longer do.)
-- A long self-test keeps the app busy until it ends or is stopped.
+- One job at a time: while a tab works, the other tabs can be looked at but start nothing. A self-test is the
+  exception (the drive does the work): only the drive under test is kept free, and the SMART tab stays with it.
+- A self-test left running when the window closes is not picked up again by the next window; its result is in
+  the drive's self-test history (Deep scan).
 - Self-tests are not offered for drives in USB cases.
+- The surface scan judges 1 MiB blocks: it does not name the single sector that failed. Drives with an NTFS
+  partition are not scanned.
+- The Speed tab shows no progress bar or time left.
+- A check's result does not name its partition, and after a repair the next repair question still quotes the
+  earlier check.
+- Deep scan is offered for sticks and cards, which have no SMART record to read.
+- Button names differ a little between tabs (Start test, Start, Scan; Read again, Refresh).
+- Starting a test where test files already exist shows a red "Could not run", which reads like a bad drive.
+- Defragmenting exFAT and NTFS is not offered: no tool for Linux can be trusted with it.
 
 ## Tried on real hardware
 
-Every feature has run on real drives, on one machine. Reports from other machines and drives are welcome.
+Every feature has run on real drives, on one machine: a SATA SSD, SATA hard disks, NVMe drives, and SSDs and
+hard disks in USB cases. The changes of 28 November were run for real without admin rights (test, speed,
+mount, unmount, fault injection); the jobs behind the password (trim, deep scan, self-test, exFAT scan) ran for
+real on the days before and are covered by automated tests since. Reports from other machines and drives are
+welcome.

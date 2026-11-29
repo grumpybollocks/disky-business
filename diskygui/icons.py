@@ -94,10 +94,10 @@ SHAPES = {"play": _play, "stop": _stop, "refresh": _refresh, "eject": _eject, "b
 
 # What a button says -> its icon. A button whose text changes (Start / Stop) gets the icon that fits.
 BUTTON_ICONS = {
-    "Start test": "play", "Stop test": "stop", "Start": "play", "Stop": "stop",
+    "Start test": "play", "Stop test": "stop", "Start": "play", "Start speed test": "play", "Start surface scan": "play", "Stop": "stop",
     "Check test files again": "tick", "Delete test files": "bin",
     "Scan": "search", "Defragment all": "play",
-    "Check": "tick", "Repair": "plus", "Trim this drive": "play",
+    "Check": "tick", "Repair": "plus", "Trim now": "play",
     "Read with admin password": "search", "Deep scan": "search", "Short self-test": "play", "Long self-test": "play", "Stop self-test": "stop", "Read again": "refresh",
     "Refresh": "refresh", "Mount": "down", "Unmount": "up", "Safely remove": "eject", "Other folder...": "folder",
 }

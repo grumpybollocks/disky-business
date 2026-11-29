@@ -27,7 +27,8 @@ To add something, write the piece and put it in the table; no other file changes
 | SMART by smartctl | `disky/smartread.py` | a drive name | `smart_data` (admin rights; read-only; name checked strictly; no serial number passed on). `smartctl()` holds the checks every smartctl call with admin rights goes through | `tests/test_smartread.py` |
 | Deep scan | `disky/smartdeep.py` | a drive name, `--serial` | `smart_deep`: smartctl -x sections named in `KEEP`, `maker` from the maker list, `production_date` (null); serial only when asked, the unique part of the world-wide name never | `tests/test_smartdeep.py` |
 | Bad-drive advice | `disky/advice.py` | — | the sentence shown with "Drive is bad", by the command line and the window | `test_cli_safety.py`, `test_gui_window.py` |
-| SMART self-test | `disky/selftest.py` | a drive name, short or long | `selftest_progress`, `selftest_result`; Stop aborts the test | `tests/test_selftest.py` |
+| Surface scan (read-only) | `disky/surface.py` | a drive name | `surface_start`, `surface_blocks`, `surface_progress`, `surface_result` | `tests/test_surface.py` |
+| SMART self-test | `disky/selftest.py` | a drive name, short or long | `selftest_progress`, `selftest_result`; Stop aborts the test; `--start`, `--follow`, `--abort` are its steps for the window | `tests/test_selftest.py` |
 | Check and repair | `disky/fscare.py` | a partition name | `fs_result` (through the drive service; never mounted partitions, never NTFS) | `tests/test_fscare.py` |
 | Admin helper | `disky/helper.py` `ALLOWED` | request lines | the listed jobs, one at a time; `helper_done` after each | `tests/test_helper.py` |
 | Safety rules | `disky/safety.py` | folder | system drive yes / no, space to keep free | `tests/test_cli_safety.py` |
@@ -44,8 +45,8 @@ add its events to `contract.EVENTS` and its mode to `contract.MODES`, describe t
 | Colour scheme | `diskygui/theme.py` | `THEMES` | a `Theme`: window colours, Test-map colours (`states`), Defrag-map colours (`frag`), fonts (with a smoothed fallback when the crisp fonts are missing), block styles | `test_gui_window.py`, `test_gui_lego.py` |
 | Block style | `diskygui/blockstyles.py` | `STYLES` | a `BlockStyle`: size, gap, a function that draws one square | `test_gui_lego.py` |
 | Widget look | `diskygui/chrome.py` | — | `stylesheet(theme)` and `font(theme)`; edges are small pictures made from the theme's colours | seen in `test_gui_window.py` |
-| Tab | `diskygui/window.py` | `MainWindow.TABS` | a `TabBase` subclass (Test, Speed, SMART, Defrag, Care) | `test_gui_lego.py` |
-| Care tab | `diskygui/caretab.py` (on `trimtab.py`) | — | partitions of the picked drive; `advice(volume)` says whether it can be worked on and why not; `repair_question(...)` holds the warnings shown before a repair | `test_gui_care.py`, `test_gui_trim.py` |
+| Tab | `diskygui/window.py` | `MainWindow.TABS` | a `TabBase` subclass (Test, Speed, SMART, Defrag, Maintenance) | `test_gui_lego.py` |
+| Maintenance tab | `diskygui/maintenancetab.py` (on `trimtab.py`) | — | partitions of the picked drive; `advice(volume)` says whether it can be worked on and why not; `repair_question(...)` holds the warnings shown before a repair | `test_gui_maintenance.py`, `test_gui_trim.py` |
 | Admin session | `diskygui/adminsession.py` | — | one password prompt for the whole window; a runner hands admin jobs to it | `test_gui_admin.py` |
 | Button icons | `diskygui/icons.py` | `SHAPES`, `BUTTON_ICONS` | a drawn shape; which button text gets which icon (modern looks only) | `test_gui_lego.py` |
 | Tab base | `diskygui/tabbase.py` | — | drive panel, engine runner, busy signal, legend helper, shutdown | every tab test |

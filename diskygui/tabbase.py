@@ -7,10 +7,10 @@ fills in the hooks at the bottom. Put the class in window.MainWindow.TABS and it
 import os
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton,
+                               QVBoxLayout, QWidget)
 
-from .drivepanel import DrivePanel
+from .drivepanel import DrivePanel, _QuietLabel
 from .drives import TEST_FOLDER
 from .runner import EngineRunner
 
@@ -71,6 +71,9 @@ class TabBase(QWidget):
     NOTE = ""                           # the hint under the folder box
     FOLDER_HEADING = "Works in"         # above the line that shows where on the drive the work is done
     USES_FOLDER = True                  # False: the tab works on the drive itself; no folder is shown
+    BACKGROUND = ()                     # jobs that go on by themselves: the other tabs stay free meanwhile
+    BACKGROUND_WORDS = "job"            # what such a job is called in a sentence
+    LOCK_FREE = ()                      # names of buttons that stay usable while another tab works
     busy_changed = Signal(bool)
 
     def __init__(self, theme, runner=None, tip=None, drives=None, parent=None):
@@ -93,6 +96,77 @@ class TabBase(QWidget):
         self.panel = DrivePanel(drives, self.NOTE, self.FOLDER_HEADING, uses_folder=self.USES_FOLDER)
         self.panel.changed.connect(self._show_working_folder)
         self.panel.changed.connect(self.on_folder)
+        self.panel.working_changed.connect(self.working_changed)
+        self.verifying = False                          # a drive is being read again before a job starts
+        self.locked_by = None                           # the title of the tab that works, while another one does
+        self.lock_note = _QuietLabel("")
+        self.lock_note.setObjectName("locknote")
+        self.lock_note.setWordWrap(True)
+        self.background_drive = None                    # the drive a background job of this tab runs on
+        self.testing = {}                               # drives under another tab's background job, by device
+        self.panel.changed.connect(self.drive_changed)
+
+    def __init_subclass__(cls, **kw):
+        """Whatever a tab's own update_buttons decides, the lock has the last word: a tab cannot forget it."""
+        super().__init_subclass__(**kw)
+        own = cls.__dict__.get("update_buttons")
+        if own is not None:
+            def update_buttons(self, _own=own):
+                _own(self)
+                self.apply_lock()
+            cls.update_buttons = update_buttons
+
+    def set_locked(self, title):
+        """Another tab works (its title) or none does (None). A locked tab can be looked at, nothing more: one
+        job at a time."""
+        if title != self.locked_by:
+            self.locked_by = title
+            self.update_buttons()
+
+    def background(self):
+        """The drive this tab's background job runs on, or None when it has none."""
+        return self.background_drive if self.mode in self.BACKGROUND else None
+
+    def set_testing(self, testing):
+        """Drives under a background job of another tab: {device: (that tab's title, what runs)}. Nothing may be
+        started on such a drive from this tab."""
+        if testing != self.testing:
+            self.testing = dict(testing)
+            self.update_buttons()
+
+    def guarded_by(self):
+        """(tab title, what runs) when the drive picked here is under another tab's background job."""
+        d = self.panel.current_drive()
+        return self.testing.get(d.device) if d is not None and d.device else None
+
+    def drive_changed(self, *_):
+        self.apply_lock()                               # another drive was picked: it may be free, or not
+
+    def apply_lock(self):
+        """While another tab works: every button of this tab and its whole drive panel are off. While the drive
+        picked here is under a background job (a self-test): every button is off, the drive list stays usable.
+        Every button, not a list of them, so a button added later is covered without anyone thinking of it."""
+        self.panel.setEnabled(self.locked_by is None)
+        guard = self.guarded_by()
+        if self.locked_by is not None:
+            self.lock_note.setText(f"The {self.locked_by} tab is working. This tab can be used again when it is done.")
+        elif guard is not None:
+            self.lock_note.setText(f"A {guard[1]} is running on this drive (see the {guard[0]} tab). Other work on "
+                                   "it would slow that down or could make the drive give it up, so nothing can be "
+                                   f"started on this drive here. Pick another drive, or stop it on the {guard[0]} tab.")
+        else:
+            self.lock_note.setText("")
+        if self.locked_by is not None or guard is not None:
+            for name, widget in list(vars(self).items()):
+                if isinstance(widget, QPushButton) and name not in self.LOCK_FREE:
+                    widget.setEnabled(False)
+        elif self._guard_shown:
+            self._guard_shown = False
+            self.update_buttons()                       # the drive picked now is free: the buttons come back
+            return
+        self._guard_shown = guard is not None
+
+    _guard_shown = False
 
     # -- helpers for building the right-hand side ------------------------------------------------------------
     def progress_line(self):
@@ -131,9 +205,12 @@ class TabBase(QWidget):
             sw.setStyleSheet(f"background: {colours[key]};")
 
     def assemble(self, right):
-        row = QHBoxLayout(self)
+        col = QVBoxLayout(self)
+        col.addWidget(self.lock_note)
+        row = QHBoxLayout()
         row.addWidget(self.panel)
         row.addLayout(right, 1)
+        col.addLayout(row, 1)
 
     # -- shared behaviour ------------------------------------------------------------------------------------
     OWN_TEST_FOLDER = False     # True for the Test tab only: it writes into the app's own folder in the home folder
@@ -171,7 +248,7 @@ class TabBase(QWidget):
         except Exception as e:
             self.problems_seen.append(f"end: could not be shown ({e.__class__.__name__})")
             self.error = "The result could not be shown."
-            for name in ("status", "care_status", "test_status", "detail"):
+            for name in ("status", "maint_status", "test_status", "detail"):
                 label = getattr(self, name, None)       # say so where this tab shows its results
                 if label is not None:
                     label.setText(self.error)
@@ -191,16 +268,38 @@ class TabBase(QWidget):
     def set_folder(self, path):
         self.panel.set_folder(path)
 
+    @property
+    def working(self):
+        """True while anything is under way that another job must not cross: a job, a drive being mounted or
+        unmounted, or the re-read of a drive before a job. The window locks the other tabs on this."""
+        return (self.mode is not None and self.mode not in self.BACKGROUND) or self.panel.acting or self.verifying
+
+    def working_changed(self):
+        self.update_buttons()
+        self.busy_changed.emit(self.working)
+
     def set_busy(self, mode):
         """Enter a job (a name) or leave it (None). Tells the window, which locks the other tabs."""
         was = self.mode
+        if mode is not None and mode not in self.BACKGROUND:
+            if self.locked_by is not None:
+                raise RuntimeError(f"a job on this tab while the {self.locked_by} tab works")    # never two jobs
+            if was is None and self.guarded_by() is not None:
+                raise RuntimeError("a job on a drive that is under a background job")
         self.mode = mode
         if mode is None:
             for line in self.progress_lines:
                 line.stopping = ""      # the job is over; the next one starts clean
         self.update_buttons()
-        if (was is None) != (mode is None):
-            self.busy_changed.emit(mode is not None)
+        if (was is None) != (mode is None) or was in self.BACKGROUND or mode in self.BACKGROUND:
+            self.busy_changed.emit(self.working)
+
+    NO_STOP = ()                        # jobs that must run to their end (a repair)
+
+    def stop_job(self):
+        """Stop the job in hand, if it may be stopped (the Esc key)."""
+        if self.mode is not None and self.mode not in self.NO_STOP and self.runner.running():
+            self.runner.stop()
 
     def shutdown(self):
         try:
@@ -217,6 +316,7 @@ class TabBase(QWidget):
 
     def update_buttons(self):
         self.panel.set_busy(self.mode is not None)
+        self.apply_lock()
 
     def on_folder(self, folder, hint):
         self.update_buttons()

@@ -92,7 +92,7 @@ class Rules(unittest.TestCase):
     def test_errors_in_plain_words(self):
         d = drive(Volume("sdz1", 1, "exfat", []))
         for error, word in (("org.freedesktop.UDisks2.Error.NotAuthorizedDismissed: x", "password was not given"),
-                            ("mount: wrong fs type, bad option, bad superblock", "Care tab"),
+                            ("mount: wrong fs type, bad option, bad superblock", "Maintenance tab"),
                             ("something new\nlast line", "It did not work: last line")):
             run, _ = service(fail_on="Mount", error=error)
             ok, text = da.mount(d, run)
@@ -147,7 +147,9 @@ class Panel(unittest.TestCase):
         self.assertEqual((gone, panel.action_note.text()), ([], "That drive is no longer there."))
         panel.read_drives = found
         panel.load_drives()
+        self.assertTrue(panel.settle())                         # the list is read off the window's thread
         panel.drive_list.setCurrentRow(0)
+        self.assertTrue(panel.settle())
         panel.set_busy(True)
         self.assertEqual(buttons(), (False, False, False))      # never during a job
         panel.set_busy(False)

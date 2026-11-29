@@ -51,6 +51,11 @@ listed first, problems in red; **Show all items** lists the rest.
 - **Score, Worst, Fails at**: the drive's own mark for an item. It fails when the score drops to "Fails at".
 - **Short self-test** (a few minutes) and **Long self-test** (can take hours): the drive tests itself. Both
   only read. The system asks for the admin password.
+- **While a self-test runs** the rest of the window stays usable: the other tabs work as usual on your other
+  drives. On the drive under test nothing else can be started (it would slow the test down, or the drive
+  could give it up), and Mount, Unmount and Safely remove warn first. **Stop self-test** ends it early.
+  Closing the window does not end it: the drive finishes by itself and keeps the result in its own record
+  (Deep scan, self-test history).
 - A drive in a USB case often shows nothing. **Read with admin password** reads it another way (with `smartctl`).
   USB sticks and memory cards keep no health record at all: the **Test** tab is the way to check them.
 - "Cable errors" usually means the cable or connector, not the drive.
@@ -75,6 +80,21 @@ listed first, problems in red; **Show all items** lists the rest.
 
 **Save report...** writes it all to a text file, the serial number left out unless ticked.
 
+## Surface: is every part of the drive readable?
+
+The surface scan reads the whole drive once, from the first block to the last, and times every block. It
+writes nothing, so it is safe on a drive with files on it, mounted or not. It needs the admin password and
+can take hours on a large or slow drive; **Stop** ends it at once and keeps what was found so far.
+
+- **Fast**: read in good time.
+- **Slow**: took over four times this drive's usual time. A few are normal (the drive was busy or waking up).
+- **Very slow**: over half a second for one block. The drive had to try hard: keep a backup and scan again.
+- **Unreadable**: the drive reported an error. This is damage: copy your files off the drive.
+
+One square stands for many blocks, and the worst block in it gives the colour, so damage is never hidden.
+Drives with a Windows (NTFS) partition are not scanned. The Test tab answers a different question: it writes
+to the free space and proves the drive stores data; the surface scan only reads, but reads everything.
+
 ## Defrag
 
 **Scan** shows how fragmented the files are, lists the worst, and draws where they lie: files in one piece and
@@ -98,7 +118,7 @@ On btrfs:
   touched. The message says whether another program was most likely writing to it (close it and run again) or
   the system's tool changed it (stop using it on that drive).
 
-## Care: check, repair, trim
+## Maintenance: check, repair, trim
 
 Pick a partition. It must be unmounted first (**Unmount**, on the left).
 
@@ -106,9 +126,11 @@ Pick a partition. It must be unmounted first (**Unmount**, on the left).
 - **Repair** lets the system's own tool fix it. This changes the drive. Copy off what matters first, if you
   still can; a repair can remove damaged files, and it cannot be stopped once started.
 - Windows (NTFS) partitions are not repaired here; use Windows' own disk check.
-- **Trim this drive** tells an SSD which space is free, for every mounted file system on it. Linux does this
-  weekly by itself, so it is rarely needed, and most USB cases do not pass it on. A file system mounted with
-  the `discard` option (btrfs `discard=async`, for example) trims as files are deleted; the tab says so.
+- **TRIM**: the tab first says whether it is needed, and why: does the drive accept TRIM, is Linux's weekly
+  TRIM on (and when it last ran and runs next), and is the drive mounted with continuous TRIM (the `discard`
+  option, btrfs `discard=async` for example). Linux's weekly TRIM reaches a USB drive only if it is plugged in
+  at that moment. Most USB cases do not pass TRIM on at all.
+- **Trim now** tells an SSD which space is free, for every mounted file system on it. Files are not touched.
 
 ## When a drive cannot be used
 
@@ -128,5 +150,5 @@ system's own password window directly.
 
 ## Looks
 
-The **Look** button switches between Modern light, Modern dark, Windows 98 style, Dark and Deep violet. A first
-start takes Modern, light or dark as your system is set. The window remembers its look and its size.
+The **Look** button switches between Neon night, Modern light, Modern dark, Windows 98 style, Dark and Deep violet. A first
+start takes Neon night. The window remembers its look and its size.
