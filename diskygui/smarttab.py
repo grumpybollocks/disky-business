@@ -46,6 +46,7 @@ class SmartTab(TabBase):
     def __init__(self, theme, runner=None, tip=None, drives=None, parent=None):
         super().__init__(theme, runner, tip, drives, parent)
         self.read_smart = smart.read                    # replaced in tests
+        self.refresh_smart = smart.refresh              # replaced in tests
         self.stop_wanted, self.test_note = False, ""
         self.wrap = admin_wrap                          # the password prompt; replaced in tests
         self.by_password = {}                           # drive -> rows read with smartctl in this session
@@ -149,9 +150,9 @@ class SmartTab(TabBase):
         if d is not None and not d.smart and d.path in self.by_password:
             self.read_with_password()                   # fresh values need smartctl, and the password, again
         else:
-            self.load()
+            self.load(fresh=True)                       # the drive read now, not the system's copy (GNOME Disks too)
 
-    def load(self):
+    def load(self, fresh=False):
         d = self.panel.current_drive()
         if d is not None and d.smart:
             if self.reading == d.path:
@@ -163,7 +164,18 @@ class SmartTab(TabBase):
             self.fill()
             self.update_buttons()
             read = self.read_smart                      # off the window's thread: a slow drive must not hold it up
-            self.panel.later(lambda: read(d), self.smart_read, d)
+            if fresh:
+                refresh = self.refresh_smart
+
+                def read_fresh(d):
+                    why = refresh(d)
+                    rows, msg = read(d)
+                    if why and rows and not msg:
+                        msg = f"Fresh values could not be read ({why}); these are the last ones the system has."
+                    return rows, msg
+                self.panel.later(lambda: read_fresh(d), self.smart_read, d)
+            else:
+                self.panel.later(lambda: read(d), self.smart_read, d)
             return
         self.reading = None
         self.show(d, *self.offline(d))
@@ -210,6 +222,7 @@ class SmartTab(TabBase):
         self.update_buttons()
 
     def fill(self):
+        self.show_all.setVisible(any(not r.main for r in self.rows))    # only when it can show more
         rows = sorted((r for r in self.rows if r.main or self.show_all.isChecked()), key=lambda r: not r.bad)
         self.table.setRowCount(len(rows))
         self.table.setWordWrap(True)                    # "What it means" in full, on more lines if need be

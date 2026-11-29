@@ -317,6 +317,21 @@ def _unwrap(v):
     return v.get("data") if isinstance(v, dict) and "data" in v else v
 
 
+def refresh(drive, run=subprocess.run):
+    """Ask the system to read the drive's SMART record now, as GNOME Disks' Refresh does (SmartUpdate). The
+    values the system keeps are otherwise renewed only every few minutes. "" when done, else why not. Allowed
+    without a password for the logged-in user (udisks' polkit rules ata-smart-update / nvme-smart-update)."""
+    if not drive.smart or not drive.path:
+        return ""
+    cmd = ["busctl", "--system", "--json=short", "call", "org.freedesktop.UDisks2", drive.path,
+           _IFACE[drive.smart], "SmartUpdate", "a{sv}", "0"]
+    try:
+        out = run(cmd, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return e.__class__.__name__
+    return "" if out.returncode == 0 else (out.stderr.strip().splitlines() or [f"exit {out.returncode}"])[-1][:200]
+
+
 def read(drive, run=subprocess.run, names_of=smartdb.names):
     """(rows, message). rows is empty and message says why when nothing can be read."""
     if not drive.smart or not drive.path:
