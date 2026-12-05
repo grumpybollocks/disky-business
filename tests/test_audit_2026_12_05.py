@@ -364,6 +364,21 @@ class Window(unittest.TestCase):
         self.assertIn("  2 000 MiB – 2 002 MiB: unreadable\n", text)
         self.assertIn("First unreadable block at: 2.0 GiB", text)            # 2000 MiB = 1.95 GiB, one decimal
 
+    def test_item5_a_report_never_names_a_drive_that_was_not_tested(self):
+        # review finding on 3ae1dae: after picking another drive, Save stayed on and named the new drive
+        tab = self.finished("good")
+        self.assertTrue(tab.save.isEnabled())
+        tab.panel.set_folder("/b/another")                   # what picking another drive does
+        self.assertFalse(tab.save.isEnabled())
+        self.assertIsNone(tab.save_test_report())
+        tab = self.finished("good")
+        tab.panel.drives = []                                # the drive list changes under it: the report keeps
+        with Folder() as d:                                  # the folder that was tested
+            out = os.path.join(d, "r.txt")
+            tab.ask_path = lambda suggested: out
+            tab.save_test_report()
+            self.assertIn("Folder: /a/folder\n", open(out, encoding="utf-8").read())
+
     def test_item5_a_dying_drive_report_names_the_first_200_places_and_counts_the_rest(self):
         from diskygui.mapmodel import MapModel
         from diskygui.mapwidget import places

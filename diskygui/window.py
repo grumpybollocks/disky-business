@@ -180,6 +180,7 @@ class TestTab(TabBase):
             self.map_of = _folder                       # the map belongs to the drive it was drawn for
             self.model.reset()
             self.model.version += 1
+            self.summary = None                         # and so does the result: no report of it for another drive
         if self.mode is None and _folder:
             self.plan.setText(LOOKING)                  # the drive may be slow: it answers off this thread
             self.stack.setCurrentWidget(self.plan)
@@ -235,6 +236,7 @@ class TestTab(TabBase):
     def _begin(self, mode, *extra):
         self.summary, self.error, self.error_code = None, None, None
         self.speeds, self.began = {}, time.monotonic()  # average MiB/s per phase, as the engine last said it
+        self.tested = (self.panel.current_drive(), self.folder)     # what a report of this run names
         self.phase = ""
         self.removed = 0
         self.stack.setCurrentWidget(self.status)
@@ -368,13 +370,13 @@ class TestTab(TabBase):
             return None
         import datetime
         from disky import __version__
-        d = self.panel.current_drive()
+        d, folder = getattr(self, "tested", (None, self.folder))    # the drive tested, not the one picked now
         words, sectors = dict(LEGEND), s.get("sectors") or {}
         lines = ["Disky Business test report",
                  f"Disky Business {__version__}, saved {datetime.datetime.now():%Y-%m-%d %H:%M}"]
         if d is not None:
             lines.append(f"Drive: {d.model}, {d.kind_text()}, {drives_mod.size_text(d.size)}")
-        lines += [f"Folder: {self.folder}", "", self.verdict_title.text(), self.verdict_detail.text(), "",
+        lines += [f"Folder: {folder}", "", self.verdict_title.text(), self.verdict_detail.text(), "",
                   f"Read back: {size_text(s.get('bytes_read') or 0)}",
                   f"Missing: {size_text(s.get('missing_bytes') or 0)}"]
         if s.get("first_bad_offset") is not None:
