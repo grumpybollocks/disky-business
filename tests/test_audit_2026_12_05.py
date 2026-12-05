@@ -228,6 +228,22 @@ class Window(unittest.TestCase):
         tab.check.click()
         self.assertEqual(tab.runner.last_argv[-2:], ["--expect-bytes", str(200 * MIB)])
 
+    def test_item4_a_good_verdict_says_how_fast_and_how_long(self):
+        app = QApplication.instance() or QApplication([])
+        win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)
+        self.addCleanup(win.close)
+        tab = win.pages[0]
+        tab.set_folder("/a/folder")
+        tab.go.click()
+        end = time.monotonic() + 5
+        while tab.mode is not None:
+            self.assertLess(time.monotonic(), end)
+            app.processEvents()
+            time.sleep(0.005)
+        detail = tab.verdict_detail.text()
+        self.assertIn("Every block matched. Writing 120 MiB/s;", detail)   # the engine's own average, MiB kept
+        self.assertRegex(detail, r"; \d+ s in all\.$")
+
     def test_4_the_amount_is_forgotten_once_the_test_files_are_gone(self):
         QApplication.instance() or QApplication([])
         win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)

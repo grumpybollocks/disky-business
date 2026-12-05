@@ -4,6 +4,7 @@
 Each tab is its own widget added in MainWindow.TABS; a tab appears only when its piece works.
 """
 import os
+import time
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
@@ -235,6 +236,7 @@ class TestTab(TabBase):
 
     def _begin(self, mode, *extra):
         self.summary, self.error = None, None
+        self.speeds, self.began = {}, time.monotonic()  # average MiB/s per phase, as the engine last said it
         self.phase = ""
         self.removed = 0
         self.stack.setCurrentWidget(self.status)
@@ -260,6 +262,8 @@ class TestTab(TabBase):
                 self.progress.show_progress(self.phase + "...", 0 if ev.get("total_bytes") else None)
                 self.stack.setCurrentWidget(self.progress)
         elif kind == "progress" and self.mode in RUNS:
+            if isinstance(ev.get("avg_mib_per_s"), (int, float)):
+                self.speeds[ev.get("phase")] = ev["avg_mib_per_s"]
             parts = [self.phase or "Working"]
             if ev.get("total_bytes"):
                 parts[0] += f" {min(100, 100 * ev['done_bytes'] // ev['total_bytes'])} %"
@@ -331,7 +335,7 @@ class TestTab(TabBase):
         read = size_text(s.get("bytes_read", 0))
         if verdict == "good":
             return "good", "Drive is good.", (f"{read} read back. Every block matched." if self.mode == "verify"
-                                               else f"{read} written and read back. Every block matched.")
+                                               else f"{read} written and read back. Every block matched.") + self._pace()
         if verdict == "bad":
             c = self.model.counts()
             n = c["bad"] + c["changed"] + c["overwritten"]
@@ -353,6 +357,19 @@ class TestTab(TabBase):
         if verdict == "stopped":
             return "untouched", "Stopped.", "The test files are left in place."
         return "bad", "The test did not finish.", f"The engine ended without a result (exit {code})."
+
+    def _pace(self):
+        """" Writing 410 MiB/s, reading 520 MiB/s; 12 min in all." from the engine's own averages; "" when none
+        came. A fake-capacity stick or a worn drive often shows itself by being slow."""
+        speeds = getattr(self, "speeds", {})
+        phases = (("verify", "reading"),) if self.mode == "verify" else (("write", "writing"), ("verify", "reading"))
+        parts = [f"{what} {speeds[phase]:.0f} MiB/s" for phase, what in phases if speeds.get(phase)]   # a check wrote nothing
+        if not parts:
+            return ""
+        took = time.monotonic() - self.began
+        took = f"{took / 3600:.1f} h" if took >= 3600 else f"{round(took / 60)} min" if took >= 90 else f"{int(took)} s"
+        text = ", ".join(parts)
+        return f" {text[0].upper()}{text[1:]}; {took} in all."
 
     def _verdict(self, state, title, detail):
         self.verdict_state = state

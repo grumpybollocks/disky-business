@@ -15,8 +15,8 @@ right changes the colours.
 
 | Verdict | What it means |
 |---|---|
-| **Drive is good.** | Everything written came back from the drive, unchanged |
-| **Drive is bad** | Some blocks came back wrong or not at all. Do not trust the drive. A stick that claims more space than it has ends here. Before giving up on it, try another port and another cable or card reader, format the drive and test again: a faulty port or reader can look like a faulty drive |
+| **Drive is good.** | Everything written came back from the drive, unchanged. It also says how fast it wrote and read, and how long it took: a drive far slower than its kind (a USB 3 stick at a few MB/s) is worth a second look |
+| **Drive is bad** | Some blocks came back wrong or could not be read at all. Do not trust the drive. A stick that claims more space than it has ends here. Before giving up on it, try another port and another cable or card reader, format the drive and test again: a faulty port or reader can look like a faulty drive |
 | **Not verified.** | The data matched, but the computer answered from its own memory, so nothing is proven. Unplug the drive, plug it back in and press **Check test files again** |
 | **Stopped.** | You stopped it. The test files are still there |
 
@@ -36,7 +36,7 @@ Your own files are never overwritten or deleted. On the drive your system runs f
 
 ## Speed
 
-Press **Start**. One 1 GiB file is written, measured four ways (reading and writing in one go, and many small
+Press **Start speed test**. One 1 GiB file is written, measured four ways (reading and writing in one go, and many small
 reads and writes in random places) and removed again. The four results are shown big, each with a bar; the
 graph below shows the speed along the file. Bars grow on a ten-fold scale, so a slow and a fast result both
 stay visible. On the drive your system runs from, other programs read and write at the same time, so the
@@ -87,7 +87,7 @@ listed first, problems in red; **Show all items** lists the rest.
 
 The surface scan reads the whole drive once, from the first block to the last, and times every block. It
 writes nothing, so it is safe on a drive with files on it, mounted or not. It needs the admin password and
-can take hours on a large or slow drive; **Stop** ends it at once and keeps what was found so far.
+can take hours on a large or slow drive; **Stop scan** ends it at once and keeps what was found so far.
 
 - **Fast**: read in good time.
 - **Slow**: took over four times this drive's usual time. A few are normal (the drive was busy or waking up).
@@ -106,7 +106,7 @@ btrfs's own address space, not the order on the disk (the caption says so). Scan
 files. On the drive your system runs from, the scan covers your home folder. Files and folders that could not
 be read are counted and the first is named. On btrfs, ext4 and XFS, **Defragment all**
 then works through every fragmented file with the system's own tool; after each file its content is checked to
-be unchanged. **Stop** ends it after the file in hand. exFAT is scanned only (this needs admin rights). Windows
+be unchanged. **Stop defragmenting** ends it after the file in hand. exFAT is scanned only (this needs admin rights). Windows
 (NTFS) drives are not scanned or defragmented: Linux has no tool for that which can be trusted, and Windows
 does it by itself.
 
