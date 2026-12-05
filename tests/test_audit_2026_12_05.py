@@ -330,6 +330,52 @@ class Window(unittest.TestCase):
         self.assertEqual(tab.card.mark.styleSheet(), f"background: {THEMES['w98'].very_slow}; "
                                                      f"border: 1px solid {THEMES['w98'].field_text};")
 
+    def test_item5_test_and_surface_reports_name_every_damaged_place(self):
+        tab = self.finished("bad")                   # fake drive: one bad block at 57 MiB
+        self.assertTrue(tab.save.isEnabled())
+        with Folder() as d:
+            out = os.path.join(d, "report.txt")
+            asked = []
+            tab.ask_path = lambda suggested: asked.append(suggested) or out
+            self.assertEqual(tab.save_test_report(), out)
+            text = open(out, encoding="utf-8").read()
+        self.assertTrue(os.path.basename(asked[0]).startswith("disky-test-folder-"))   # no drive picked here
+        self.assertIn("Drive is bad: 1 block, first at 57.0 MiB.", text)
+        self.assertIn("Damaged places:\n  57 MiB – 58 MiB: bad\n", text)
+        self.assertIn("bad 8", text)                   # sectors, in the legend's words
+        tab.ask_path = lambda suggested: ""          # cancelled: nothing written, no error
+        self.assertIsNone(tab.save_test_report())
+        surface = tab.window().pages[3]
+        self.assertFalse(surface.save.isEnabled())   # no result yet
+        surface.model.set_total_blocks(3000)
+        surface.model.set_blocks(0, 3000, 2)
+        surface.model.set_blocks(2000, 2, 5)
+        surface.result = {"blocks": {"fast": 2998, "unreadable": 2}, "total_bytes": 3000 << 20,
+                          "read_bytes": 2998 << 20, "slowest_ms": 12.5, "first_unreadable_offset": 2000 << 20,
+                          "device": "sdz"}
+        surface.on_finished(1, "")
+        self.assertTrue(surface.save.isEnabled())
+        with Folder() as d:
+            out = os.path.join(d, "s.txt")
+            surface.ask_path = lambda suggested: out
+            surface.save_surface_report()
+            text = open(out, encoding="utf-8").read()
+        self.assertIn("Unreadable blocks found.", text)
+        self.assertIn("  2 000 MiB – 2 002 MiB: unreadable\n", text)
+        self.assertIn("First unreadable block at: 2.0 GiB", text)            # 2000 MiB = 1.95 GiB, one decimal
+
+    def test_item5_a_dying_drive_report_names_the_first_200_places_and_counts_the_rest(self):
+        from diskygui.mapmodel import MapModel
+        from diskygui.mapwidget import places
+        m = MapModel()
+        m.set_total_blocks(1000)
+        m.set_blocks(0, 1000, 2)
+        for i in range(0, 1000, 4):                  # 250 separate bad blocks
+            m.set_blocks(i, 1, 5)
+        lines = places(m, (5,), {"bad": "Bad"})
+        self.assertEqual(len(lines), 201)
+        self.assertEqual(lines[-1], "  and 50 more")
+
     def test_item4_a_good_verdict_says_how_fast_and_how_long(self):
         app = QApplication.instance() or QApplication([])
         win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)

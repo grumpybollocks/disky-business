@@ -141,12 +141,7 @@ class BlockMap(QWidget):
         what = ", ".join(found) or self.words.get("untouched", "not touched").lower()
         if not self.where:
             return f"{count} block{'s' if count != 1 else ''}: {what}"
-        a, b = first * self.model.block_bytes, (first + count) * self.model.block_bytes
-        if b - a >= (1 << 30) // 10:                    # wide enough that one decimal of GiB tells the ends apart
-            where = f"{a / (1 << 30):.1f} GiB – {b / (1 << 30):.1f} GiB"
-        else:                                           # else exact MiB (the engine's blocks are whole MiB)
-            where = f"{a >> 20:,} MiB – {b >> 20:,} MiB".replace(",", " ")
-        return f"At {where}: {what}"
+        return f"At {place(first * self.model.block_bytes, (first + count) * self.model.block_bytes)}: {what}"
 
     def event(self, e):
         if e.type() == QEvent.ToolTip:
@@ -158,3 +153,23 @@ class BlockMap(QWidget):
                 QToolTip.showText(e.globalPos(), self.describe(i), self)
             return True
         return super().event(e)
+
+
+def place(a, b):
+    """A stretch of the drive from byte a to byte b, as the hover text and the reports name it."""
+    if b - a >= (1 << 30) // 10:                        # wide enough that one decimal of GiB tells the ends apart
+        return f"{a / (1 << 30):.1f} GiB – {b / (1 << 30):.1f} GiB"
+    return f"{a >> 20:,} MiB – {b >> 20:,} MiB".replace(",", " ")  # else exact MiB (the blocks are whole MiB)
+
+
+REPORT_PLACES = 200             # a dying drive can have thousands of damaged stretches: the report names this many
+
+
+def places(model, codes, words):
+    """Report lines for every stretch of blocks in `codes`, in the tab's words: '  2 048 MiB – 2 051 MiB: bad'."""
+    found = model.runs(codes)
+    out = [f"  {place(a * model.block_bytes, (a + n) * model.block_bytes)}: "
+           f"{words.get(NAMES[code], NAMES[code]).lower()}" for a, n, code in found[:REPORT_PLACES]]
+    if len(found) > REPORT_PLACES:
+        out.append(f"  and {len(found) - REPORT_PLACES} more")
+    return out or ["  none"]

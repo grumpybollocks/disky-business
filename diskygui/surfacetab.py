@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 from .adminsession import admin_wrap
 from .drives import NTFS
 from .mapmodel import BAD, CHANGED, GOOD, OVERWRITTEN, MapModel
-from .mapwidget import BlockMap
+from .mapwidget import BlockMap, places
 from .tabbase import TabBase, VerdictCard
 from .trimtab import size_text
 
@@ -95,8 +95,15 @@ class SurfaceTab(TabBase):
         words.addWidget(self.status)
         words.addWidget(self.card)
         words.addWidget(self.progress)
+        self.save = QPushButton("Save report...")
+        self.save.setToolTip("Save the result as a text file: the drive, the counts and every slow or unreadable "
+                             "place. The serial number is not included")
+        self.save.clicked.connect(self.save_surface_report)
+        buttons = QVBoxLayout()
+        buttons.addWidget(self.go)
+        buttons.addWidget(self.save)
         bottom.addLayout(words, 1)
-        bottom.addWidget(self.go)
+        bottom.addLayout(buttons)
         right = QVBoxLayout()
         right.addWidget(about)
         right.addWidget(caption)
@@ -136,6 +143,7 @@ class SurfaceTab(TabBase):
         self.progress.setVisible(running)
         self.status.setVisible(not running and not self.card_on)
         self.card.setVisible(not running and self.card_on)
+        self.save.setEnabled(not running and self.card_on)
         self.panel.set_busy(running)
 
     def on_folder(self, folder, hint):
@@ -168,6 +176,31 @@ class SurfaceTab(TabBase):
             self.progress.show_progress("Starting...")
             self.set_busy("surface")
             self.runner.start("surface", d.device, wrap=self.wrap())
+
+    def save_surface_report(self):
+        r = self.result
+        if self.mode is not None or not r or not self.card_on:
+            return None
+        import datetime
+        from disky import __version__
+        d = self.panel.current_drive()
+        b = r.get("blocks") or {}
+        lines = ["Disky Business surface scan report",
+                 f"Disky Business {__version__}, saved {datetime.datetime.now():%Y-%m-%d %H:%M}"]
+        if d is not None:
+            lines.append(f"Drive: {d.model}, {d.kind_text()}, {d.device}")
+        lines += [f"Read: {size_text(r.get('read_bytes') or 0)} of {size_text(r.get('total_bytes') or 0)}", "",
+                  self.card.title.text(), self.card.detail.text(), "",
+                  "Blocks of 1 MiB: " + ", ".join(f"{word.lower()} {int(b.get(key) or 0):,}".replace(",", " ")
+                                                  for key, word in
+                                                  (("fast", "Fast"), ("slow", "Slow"), ("very_slow", "Very slow"),
+                                                   ("unreadable", "Unreadable"))),
+                  f"Slowest block that could be read: {r.get('slowest_ms', 0)} ms"]
+        if r.get("first_unreadable_offset") is not None:
+            lines.append(f"First unreadable block at: {size_text(r['first_unreadable_offset'])}")
+        lines += ["", "Slow and unreadable places:"] + places(self.model, (CHANGED, OVERWRITTEN, BAD), dict(LEGEND))
+        return self.save_report(self.report_name("surface", d.model if d else r.get("device", "")),
+                                "\n".join(lines) + "\n")
 
     def on_event(self, ev):
         kind = ev.get("event")

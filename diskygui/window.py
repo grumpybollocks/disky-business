@@ -15,8 +15,8 @@ from disky import advice, tips
 from . import drives as drives_mod
 from .chrome import font as theme_font, stylesheet
 from .drivepanel import LOOKING
-from .mapmodel import MapModel
-from .mapwidget import BlockMap
+from .mapmodel import BAD, CHANGED, OVERWRITTEN, MapModel
+from .mapwidget import BlockMap, places
 from .adminsession import AdminSession
 from .maintenancetab import MaintenanceTab
 from .defragtab import DefragTab
@@ -145,9 +145,14 @@ class TestTab(TabBase):
                               "in again, and give a verdict")
         self.check.clicked.connect(self.check_existing)
         buttons = QVBoxLayout()
+        self.save = QPushButton("Save report...")
+        self.save.setToolTip("Save the result as a text file: the drive, the verdict, the numbers and every "
+                             "damaged place. The serial number is not included")
+        self.save.clicked.connect(self.save_test_report)
         buttons.addWidget(self.go)
         buttons.addWidget(self.check)
         buttons.addWidget(self.remove)
+        buttons.addWidget(self.save)
         bottom = QHBoxLayout()
         bottom.addWidget(self.stack, 1)
         bottom.addLayout(buttons)
@@ -204,6 +209,7 @@ class TestTab(TabBase):
         self.go.setToolTip(OLD_FILES_TIP if self.mode is None and getattr(self, "old_files", False) else START_TIP)
         self.remove.setEnabled(bool(self.folder) and not busy)
         self.check.setEnabled(bool(self.folder) and not busy)
+        self.save.setEnabled(not busy and (self.summary or {}).get("event") == "summary")   # a verdict to save
         self.panel.set_busy(busy)
 
     def start_or_stop(self):
@@ -355,6 +361,30 @@ class TestTab(TabBase):
         if verdict == "stopped":
             return "untouched", "Stopped.", "The test files are left in place."
         return "untouched", "The test did not finish.", f"The engine ended without a result (exit {code})."
+
+    def save_test_report(self):
+        s = self.summary or {}
+        if self.mode is not None or s.get("event") != "summary":
+            return None
+        import datetime
+        from disky import __version__
+        d = self.panel.current_drive()
+        words, sectors = dict(LEGEND), s.get("sectors") or {}
+        lines = ["Disky Business test report",
+                 f"Disky Business {__version__}, saved {datetime.datetime.now():%Y-%m-%d %H:%M}"]
+        if d is not None:
+            lines.append(f"Drive: {d.model}, {d.kind_text()}, {drives_mod.size_text(d.size)}")
+        lines += [f"Folder: {self.folder}", "", self.verdict_title.text(), self.verdict_detail.text(), "",
+                  f"Read back: {size_text(s.get('bytes_read') or 0)}",
+                  f"Missing: {size_text(s.get('missing_bytes') or 0)}"]
+        if s.get("first_bad_offset") is not None:
+            lines.append(f"First damage at: {size_text(s['first_bad_offset'])}")
+        if s.get("read_from_drive_pct") is not None:
+            lines.append(f"Read from the drive (not from memory): {s['read_from_drive_pct']} %")
+        lines.append("Sectors of 512 bytes: " + ", ".join(f"{words[n].lower()} {sectors.get(n, 0):,}".replace(",", " ")
+                                                         for n in ("good", "changed", "bad", "overwritten")))
+        lines += ["", "Damaged places:"] + places(self.model, (CHANGED, OVERWRITTEN, BAD), words)
+        return self.save_report(self.report_name("test", d.model if d else ""), "\n".join(lines) + "\n")
 
     def _pace(self):
         """" Writing 410 MiB/s, reading 520 MiB/s; 12 min in all." from the engine's own averages; "" when none

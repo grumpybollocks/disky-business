@@ -31,6 +31,9 @@ right changes the colours.
 | Bad | Came back wrong |
 | Wrong place | Holds test data that belongs somewhere else: the sign of a drive with fake capacity |
 
+**Save report...** saves the result as a text file: the drive, the verdict, the numbers and every damaged
+place (the first 200, then how many more). The Surface tab has the same button. The serial number is never in it.
+
 **Delete test files** deletes the test files, after asking. It deletes only files that really hold test data.
 Your own files are never overwritten or deleted. On the drive your system runs from, the test leaves
 5 % of the drive (at least 2 GiB) free. Expect about 40 minutes for a 120 GB SSD and hours for a large hard disk.
