@@ -28,8 +28,8 @@ def path():
 
 def key(drive):
     """The drive's name in the file, or None when it gets no history (no serial, or behind USB)."""
-    if not drive.serial or drive.usb or not drive.smart:
-        return None
+    if not drive.serial or drive.usb or not drive.smart or len(set(drive.serial)) == 1:
+        return None                                 # one character over and over: a placeholder, not this drive's own
     return hashlib.sha256(f"{drive.model}\0{drive.serial}".encode()).hexdigest()[:24]
 
 
@@ -52,6 +52,19 @@ def _load(file):
         return {}                                   # none yet, or unreadable: start again rather than fail
 
 
+def _readings(entries):
+    """The drive's readings as kept, with anything a damaged file holds left out: [[ISO date, {item: int}], ...]."""
+    out = []
+    for r in entries if isinstance(entries, list) else []:
+        try:
+            datetime.date.fromisoformat(r[0])
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if len(r) == 2 and isinstance(r[1], dict):
+            out.append([r[0], {k: v for k, v in r[1].items() if type(v) is int}])
+    return out
+
+
 def remember(drive, rows, today=None, file=None):
     """Keep today's reading and return the first one kept ([date, {item: number}]), or None when there is no
     history for this drive or nothing to keep. Never raises: history is a help, not a condition."""
@@ -61,7 +74,7 @@ def remember(drive, rows, today=None, file=None):
     file = file or path()
     today = (today or datetime.date.today()).isoformat()
     data = _load(file)
-    readings = [r for r in data.get(name, []) if isinstance(r, list) and len(r) == 2 and isinstance(r[1], dict)]
+    readings = _readings(data.get(name))
     if readings and readings[-1][0] == today:
         readings[-1] = [today, now]                 # one per day: the latest of the day
     else:

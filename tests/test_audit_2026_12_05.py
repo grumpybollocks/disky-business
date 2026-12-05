@@ -287,6 +287,25 @@ class History(unittest.TestCase):
             self.assertIsNotNone(history.remember(self.drive(), self.rows(0, 97), file=file))
             self.assertIn(history.key(self.drive()), json.load(open(file)))
 
+    def test_item7_a_damaged_history_never_crashes_and_never_shows_junk(self):
+        # review findings on 4f3e50f: a drive entry that is not a list raised; a stored value that is not a number
+        # reached the screen ("cable errors x -> 3"); also a reading with a date that is not a date
+        from diskygui import history
+        name = history.key(self.drive())
+        with Folder() as d:
+            file = os.path.join(d, "h.json")
+            for stored in (5, [["2026-01-01", {"Worn-out spots replaced": "x"}]], [["not a date", {}]]):
+                with self.subTest(stored=stored):
+                    with open(file, "w") as f:
+                        json.dump({name: stored}, f)
+                    first = history.remember(self.drive(), self.rows(3, 90), file=file)
+                    self.assertNotIn("x", history.note(first, self.rows(3, 90)))
+
+    def test_item7_a_placeholder_serial_gets_no_history(self):
+        from diskygui import history
+        for serial in ("0000000000", "          ", "FFFFFFFF"):    # cheap drives: the same for every one made
+            self.assertIsNone(history.key(self.drive(serial=serial)))
+
     def test_item7_tests_never_write_into_the_users_data_folder(self):
         from diskygui import history
         self.assertNotIn(os.path.expanduser("~/.local/share"), history.path())

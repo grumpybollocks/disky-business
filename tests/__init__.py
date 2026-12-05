@@ -14,6 +14,7 @@ import threading
 import time
 
 # Tests never touch the user's own data folder (the SMART history lives there): one throw-away folder per run.
+# This file runs because the test modules import from `tests` (tests.util); a test module must keep doing so.
 os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="disky-test-data-")
 import unittest
 
