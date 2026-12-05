@@ -140,6 +140,7 @@ QHeaderView::section {{ background: {t.face}; color: {t.muted}; border: none; bo
 #intro {{ color: {t.muted}; }}
 QTableWidget::item {{ border-bottom: 1px solid {t.border}; }}
 #themebutton {{ margin: 4px 6px; padding: 5px 12px; }}
+#infobutton {{ margin: 4px 0 4px 6px; padding: 5px 12px; min-width: 0; }}
 #heading {{ font-weight: bold; color: {t.muted}; }}
 #status {{ font-size: {px + 1}px; font-weight: bold; }}
 #verdict_title {{ font-size: {px + 6}px; font-weight: bold; }}
@@ -201,6 +202,7 @@ QListWidget::item:selected {{ background: {t.title}; color: {t.title_text}; }}
 QProgressBar {{ background: {t.field}; border: 2px solid transparent; border-image: url({field}) 2 2 2 2 stretch; }}
 QProgressBar::chunk {{ background: {t.title}; width: 9px; margin: 1px; }}
 #themebutton {{ margin-bottom: 3px; }}
+#infobutton {{ margin-bottom: 3px; min-width: 14px; }}
 #heading {{ font-weight: {bold}; }}
 #status {{ font-size: {px + 2}px; font-weight: bold; }}
 #verdict_title {{ font-size: {px + 5}px; font-weight: bold; }}

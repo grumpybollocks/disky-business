@@ -135,7 +135,7 @@ class ModernLook(unittest.TestCase):
         self.addCleanup(win.close)
         plain = ("Look: ", "Admin session")
         for b in win.findChildren(QPushButton):
-            if b.text().startswith(plain):
+            if b.text().startswith(plain) or b is win.info_button:
                 continue
             self.assertIn(b.text(), icons.BUTTON_ICONS, b.text())      # no button forgotten
             self.assertFalse(b.icon().isNull(), b.text())
