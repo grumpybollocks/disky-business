@@ -295,6 +295,17 @@ class History(unittest.TestCase):
 class Leftovers(unittest.TestCase):
     """A window that crashes or is killed must not leave a job running."""
 
+    def setUp(self):
+        self.threads = set(threading.enumerate())
+
+    def tearDown(self):
+        # Nor may a test leave a thread running: one that wakes later can run Python's garbage collector off the
+        # window's thread, which crashed CI on Python 3.11 (see test_2_a_kill_signal...).
+        end = time.monotonic() + 2
+        while time.monotonic() < end and set(threading.enumerate()) - self.threads:
+            time.sleep(0.01)
+        self.assertEqual(set(threading.enumerate()) - self.threads, set(), "a thread outlived its test")
+
     def test_2_the_helper_stops_its_job_when_the_window_is_gone(self):
         seen, running = {}, threading.Event()
 
@@ -314,9 +325,15 @@ class Leftovers(unittest.TestCase):
             threading.Timer(0.1, stop.set).start()  # what the engine's SIGTERM handler does
             seen["stopped"] = job_stop.wait(5)
             return 130
-        never_closes = iter_until(threading.Event())
+        # The input stays open while the helper runs (only the kill signal ends it) and is released right after:
+        # a thread left waiting past the test ran Python's garbage collector off the window's thread and crashed
+        # CI on Python 3.11 (three runs, 2026-12-05; the crash's other thread was always this one).
+        release = threading.Event()
         t0 = time.monotonic()
-        helper.serve(lambda ev: None, job, lines=never_closes, stop=stop)
+        try:
+            helper.serve(lambda ev: None, job, lines=iter_until(release), stop=stop)
+        finally:
+            release.set()
         self.assertTrue(seen["stopped"])
         self.assertLess(time.monotonic() - t0, 4)
 
