@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Findings of the 2026-12-05 code audit, one test each. Each was seen to fail before its fix."""
+import argparse
+import errno
+import io
+import os
+import sys
+import threading
+import time
+import unittest
+from unittest import mock
+
+from disky import cli, engine, fscare, helper, safety, selftest
+from tests.test_audit_fixes import events, mountinfo
+from tests.util import MIB, Folder
+
+_real_read = os.read
+
+
+def eio_at(bad_offset):
+    """An os.read that fails with EIO, as a drive does, when it would cover `bad_offset` of a test file."""
+    def read(fd, n):
+        try:
+            name = os.readlink(f"/proc/self/fd/{fd}")
+        except OSError:
+            name = ""
+        if name.endswith(".h2w"):
+            at = os.lseek(fd, 0, os.SEEK_CUR)
+            if at <= bad_offset < at + n:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return _real_read(fd, n)
+    return read
+
+
+class Engine(unittest.TestCase):
+    def test_1_an_unreadable_block_is_bad_and_the_rest_is_still_checked(self):
+        with Folder() as d:
+            events(["write", d, "--size", "16M", "--keep-free", "0"])
+            with mock.patch.object(engine.os, "read", eio_at(2 * MIB + 4096)):
+                code, out = events(["verify", d])
+        summary = next(e for e in out if e["event"] == "summary")
+        self.assertEqual((code, summary["verdict"]), (1, "bad"))
+        self.assertEqual(summary["sectors"]["bad"], MIB // 512)              # one block, not the whole 8 MiB read
+        self.assertEqual(summary["first_bad_offset"], 2 * MIB)
+        self.assertEqual(summary["bytes_read"], 15 * MIB)                   # every other block was read and checked
+        self.assertEqual(summary["missing_bytes"], 0)
+        bad = [e for e in out if e["event"] == "blocks" and e["state"] == "bad"]
+        self.assertEqual([(e["first"], e["count"]) for e in bad], [(2, 1)])
+        self.assertTrue(any(e["event"] == "warning" and e["code"] == "read_error" for e in out))
+
+    def test_4_verify_alone_notices_the_end_is_missing_when_told_how_much_was_written(self):
+        with Folder() as d:
+            events(["write", d, "--size", "16M", "--keep-free", "0"])
+            os.truncate(os.path.join(d, "1.h2w"), 8 * MIB)
+            code, out = events(["verify", d, "--expect-bytes", "16M"])
+        summary = next(e for e in out if e["event"] == "summary")
+        self.assertEqual((code, summary["verdict"], summary["missing_bytes"]), (1, "bad", 8 * MIB))
+
+    def test_4_not_verified_tells_how_to_check_again_with_the_amount(self):
+        words = cli.Printer(False).verdict({"verdict": "not_verified", "read_from_drive_pct": 3.0,
+                                            "bytes_read": 16 * MIB, "missing_bytes": 0,
+                                            "sectors": {"good": 0, "changed": 0, "bad": 0, "overwritten": 0}})
+        self.assertIn(f"--expect-bytes {16 * MIB}", words)
+
+    def test_5_a_separate_var_partition_counts_as_the_system_drive(self):
+        info = mountinfo(("/", "btrfs", "/dev/sda2"), ("/var", "ext4", "/dev/sda3"), ("/mnt/usb", "vfat", "/dev/sdb1"))
+        self.addCleanup(os.unlink, info)
+        self.assertTrue(safety.is_system_drive("/var/tmp", info, home="/"))
+        self.assertFalse(safety.is_system_drive("/mnt/usb", info, home="/"))
+
+    def test_7_infinite_or_nonsense_sizes_are_refused_not_a_crash(self):
+        for text in ("inf", "-inf", "nan", "1e400G"):
+            with self.subTest(text), self.assertRaises(argparse.ArgumentTypeError):
+                cli.parse_size(text)
+
+    def test_8_an_answer_from_the_drive_service_that_is_not_json_is_refused_not_a_crash(self):
+        class Done:
+            returncode, stdout, stderr = 0, "not json", ""
+        with self.assertRaises(fscare.Refused):
+            fscare.facts("sdz1", run=lambda *a, **k: Done)
+        with self.assertRaises(selftest.Refused):
+            selftest.find("sdz", run=lambda *a, **k: Done)
+
+
+class Leftovers(unittest.TestCase):
+    """A window that crashes or is killed must not leave a job running."""
+
+    def test_2_the_helper_stops_its_job_when_the_window_is_gone(self):
+        seen, running = {}, threading.Event()
+
+        def job(argv, stop):
+            running.set()
+            seen["stopped"] = stop.wait(5)          # a real job (a surface scan) would go on for hours
+            return 130
+        t0 = time.monotonic()
+        helper.serve(lambda ev: None, job, lines=iter_until(running))     # the input closes while the job runs
+        self.assertTrue(seen["stopped"])
+        self.assertLess(time.monotonic() - t0, 4)
+
+    def test_2_a_kill_signal_stops_the_helper_and_its_job(self):
+        seen, stop = {}, threading.Event()
+
+        def job(argv, job_stop):
+            threading.Timer(0.1, stop.set).start()  # what the engine's SIGTERM handler does
+            seen["stopped"] = job_stop.wait(5)
+            return 130
+        never_closes = iter_until(threading.Event())
+        t0 = time.monotonic()
+        helper.serve(lambda ev: None, job, lines=never_closes, stop=stop)
+        self.assertTrue(seen["stopped"])
+        self.assertLess(time.monotonic() - t0, 4)
+
+    def test_2_an_engine_run_by_the_window_stops_when_its_input_closes(self):
+        stop = threading.Event()
+        with mock.patch.object(sys, "stdin", io.StringIO("")):
+            cli._listen(stop)
+        self.assertTrue(stop.is_set())
+
+
+def helper_line():
+    return '{"cmd": "surface", "target": "sdz", "options": []}\n'
+
+
+def iter_until(event):
+    """One request, then the input closes once `event` is set."""
+    yield helper_line()
+    event.wait(10)
+
+
+try:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from diskygui.runner import EngineRunner
+    from diskygui.theme import THEMES
+    from diskygui.window import MainWindow
+    HAVE_QT = True
+except ImportError as missing:
+    if "PySide6" not in str(missing):
+        raise
+    HAVE_QT = False
+
+FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_engine.py")
+
+
+@unittest.skipUnless(HAVE_QT, "PySide6 not installed")
+class Window(unittest.TestCase):
+    def test_4_check_again_after_not_verified_passes_the_amount_written(self):
+        app = QApplication.instance() or QApplication([])
+        win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "memory"]), drives=list)
+        self.addCleanup(win.close)
+        tab = win.pages[0]
+        tab.old_of = lambda folder: True            # the pretend test left its files, as a real one does
+        tab.set_folder("/a/folder")
+        tab.go.click()
+        end = time.monotonic() + 5
+        while tab.mode is not None:
+            self.assertLess(time.monotonic(), end)
+            app.processEvents()
+            time.sleep(0.005)
+        tab.check.click()
+        self.assertEqual(tab.runner.last_argv[-2:], ["--expect-bytes", str(200 * MIB)])
+
+    def test_4_the_amount_is_forgotten_once_the_test_files_are_gone(self):
+        QApplication.instance() or QApplication([])
+        win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)
+        self.addCleanup(win.close)
+        tab = win.pages[0]
+        tab.set_folder("/a/folder")
+        tab.written["/a/folder"] = 200 * MIB
+        tab.old_read("/a/folder", True)             # still there (a test just ran): kept
+        self.assertIn("/a/folder", tab.written)
+        tab.old_read("/a/folder", False)            # deleted, here or outside the app: forgotten
+        self.assertNotIn("/a/folder", tab.written)

@@ -243,7 +243,7 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
     prog = _Progress(emit, "verify", total)
     counts = [0, 0, 0, 0]
     missing = 0
-    read_total = 0
+    read_total = unreadable = 0
     first_bad = None
     have = {n for n, _ in files}
     for gone in (n for n in range(max(have, default=-1)) if n not in have):
@@ -263,16 +263,41 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
                 os.fdatasync(fd)
                 os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
             os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_SEQUENTIAL)
-            pos = 0
+            pos = slow_until = 0
             while not stop.is_set():
-                buf = os.read(fd, CHUNK)
+                try:
+                    buf = os.read(fd, BLOCK if pos < slow_until else CHUNK)
+                    while len(buf) % pattern.SECTOR:     # short read: finish the sector
+                        more = os.read(fd, pattern.SECTOR - len(buf) % pattern.SECTOR)
+                        if not more:
+                            break
+                        buf += more
+                except OSError as e:
+                    if e.errno != errno.EIO:
+                        raise
+                    if pos >= slow_until:           # read this stretch again block by block: only blocks that fail count
+                        slow_until = pos + CHUNK
+                        os.lseek(fd, pos, os.SEEK_SET)
+                        continue
+                    n = min(BLOCK, os.fstat(fd).st_size - pos)
+                    if n <= 0:
+                        break
+                    sectors = -(-n // pattern.SECTOR)
+                    counts[2] += sectors
+                    if first_bad is None:
+                        first_bad = base + pos
+                    _blocks(emit, "verify", (base + pos) // BLOCK, 1, "bad",
+                            {"good": 0, "changed": 0, "bad": sectors, "overwritten": 0}, base + pos)
+                    emit({"event": "warning", "code": "read_error",
+                          "message": f"The drive could not read the block at {(base + pos) // BLOCK} MiB "
+                                     "(input/output error). It counts as bad; the check goes on."})
+                    pos += n
+                    unreadable += n
+                    prog.add(n)
+                    os.lseek(fd, pos, os.SEEK_SET)
+                    continue
                 if not buf:
                     break
-                while len(buf) % pattern.SECTOR:     # short read: finish the sector
-                    more = os.read(fd, pattern.SECTOR - len(buf) % pattern.SECTOR)
-                    if not more:
-                        break
-                    buf += more
                 whole = len(buf) - len(buf) % pattern.SECTOR
                 states = pattern.classify(buf[:whole], base + pos)
                 run_first, run_len = None, 0
@@ -318,8 +343,8 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
         finally:
             os.close(fd)
     prog.add(0, force=True)
-    if expect_bytes is not None and read_total < expect_bytes and not stop.is_set():
-        missing = max(missing, expect_bytes - read_total)
+    if expect_bytes is not None and read_total + unreadable < expect_bytes and not stop.is_set():
+        missing = max(missing, expect_bytes - read_total - unreadable)     # unreadable bytes count as bad, not missing
         if first_bad is None:                       # the data ends early: the loss starts where it ends
             first_bad = (files[-1][0] * file_bytes + os.path.getsize(files[-1][1])) if files else 0
     counter_end = _read_bytes_counter()

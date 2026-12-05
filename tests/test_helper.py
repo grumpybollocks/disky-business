@@ -11,6 +11,15 @@ from unittest import mock
 from disky import cli, contract, helper
 
 
+def held(lines, until):
+    """Input that stays open, as the window's pipe does, until `until()` is true; then it closes. A closed input
+    means the window is gone, and the helper then stops everything (see helper.serve)."""
+    yield from lines
+    end = time.monotonic() + 10
+    while not until() and time.monotonic() < end:
+        time.sleep(0.01)
+
+
 def ask(cmd, target="/x", options=None):
     return json.dumps({"cmd": cmd, "target": target, "options": options or []})
 
@@ -46,7 +55,8 @@ class Serving(unittest.TestCase):
 
     def test_jobs_one_after_another_and_a_refusal_does_not_end_the_session(self):
         ran = []
-        code, seen = self.serve([ask("trim", "/a"), ask("clean", "/a"), ask("smart", "sdb"), ""],
+        code, seen = self.serve(held([ask("trim", "/a"), ask("clean", "/a"), ask("smart", "sdb"), ""],
+                                     lambda: len(ran) == 2),
                                 lambda argv, stop: ran.append(argv) or len(ran))
         self.assertEqual(ran, [["trim", "/a", "--json"], ["smart", "sdb", "--json"]])
         self.assertEqual([(e["event"], e.get("code")) for e in seen],
@@ -60,7 +70,7 @@ class Serving(unittest.TestCase):
             yield ask("trim", "/a")
             time.sleep(0.2)
             yield "stop"
-            yield ask("trim", "/b")
+            yield from held([ask("trim", "/b")], lambda: len(waited) == 2)
         waited = []
 
         def job(argv, stop):
@@ -84,11 +94,14 @@ class Serving(unittest.TestCase):
         self.assertEqual((code, seen[-1]), (0, {"event": "helper_closed", "reason": "idle"}))
 
     def test_a_job_that_breaks_does_not_end_the_session(self):
+        ran = []
+
         def job(argv, stop):
+            ran.append(argv)
             if argv[1] == "/bad":
                 raise RuntimeError("boom")
             return 0
-        _, seen = self.serve([ask("trim", "/bad"), ask("trim", "/good")], job)
+        _, seen = self.serve(held([ask("trim", "/bad"), ask("trim", "/good")], lambda: len(ran) == 2), job)
         self.assertEqual([e.get("code") for e in seen if e["event"] in ("error", "helper_done")], ["os_error", 3, 0])
 
 
@@ -96,7 +109,9 @@ class CommandLine(unittest.TestCase):
     def run_helper(self, lines, root=True):
         out = io.StringIO()
         with mock.patch.object(cli.os, "geteuid", lambda: 0 if root else 1000), \
-                mock.patch.object(helper.sys, "stdin", io.StringIO("\n".join(lines) + "\n")), redirect_stdout(out):
+                mock.patch.object(helper.sys, "stdin", held([line + "\n" for line in lines],
+                                                            lambda: out.getvalue().count('"helper_done"') == len(lines))), \
+                redirect_stdout(out):
             code = cli.main(["helper", "session", "--json"])
         return code, [json.loads(line) for line in out.getvalue().splitlines()]
 

@@ -62,24 +62,13 @@ class Volume:
         clusters = -(-length // self.cluster)
         if no_fat_chain:
             return [[first, min(clusters, self.count + 2 - first)]]
-        out, c, steps = [], first, 0
-        while self.valid(c) and steps < clusters:
-            if out and out[-1][0] + out[-1][1] == c:
-                out[-1][1] += 1
-            else:
-                out.append([c, 1])
-            steps += 1
-            if steps > self.count:
-                raise ExfatError("The exFAT allocation table loops.")
-            c = int(self.fat[c])
-            if c >= _END:
-                break
-        return out
+        return self.chain(first, clusters)
 
-    def chain(self, first):
-        """A FAT chain of unknown length (the root directory), as pieces."""
+    def chain(self, first, limit=None):
+        """A FAT chain as pieces: at most `limit` clusters, or to its end when the length is not known (the root
+        directory)."""
         out, c, steps = [], first, 0
-        while self.valid(c):
+        while self.valid(c) and (limit is None or steps < limit):
             if out and out[-1][0] + out[-1][1] == c:
                 out[-1][1] += 1
             else:

@@ -31,7 +31,9 @@ def is_system_drive(path, mountinfo="/proc/self/mountinfo", home=None):
     if holding(path, mountinfo)[1] in MEMORY_FS:
         return True
     here = mount_source(path, mountinfo)
-    system = {mount_source("/", mountinfo), mount_source(home or os.path.expanduser("~"), mountinfo)}
+    # The system's own places, each of which may be a partition of its own: filling any of them hurts the system.
+    places = ("/", "/boot", "/usr", "/var", home or os.path.expanduser("~"))
+    system = {mount_source(p, mountinfo) for p in places}
     return here is not None and here in system
 
 

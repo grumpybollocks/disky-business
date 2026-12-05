@@ -35,7 +35,10 @@ def _ask(args, run, timeout=30):
     done = run(["busctl", "--system", "--json=short"] + args, capture_output=True, text=True, timeout=timeout)
     if done.returncode != 0:
         raise Refused(_plain(done.stderr or done.stdout or "", "read", ""))
-    return json.loads(done.stdout).get("data")
+    try:
+        return json.loads(done.stdout).get("data")
+    except (ValueError, AttributeError):
+        raise Refused("The system's drive service gave an answer that cannot be read. Nothing was done.") from None
 
 
 def _plain(error, action, fs):
