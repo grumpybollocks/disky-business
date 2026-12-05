@@ -164,6 +164,17 @@ class Window(unittest.TestCase):
         self.wait(lambda: tab.mode is None)
         self.assertIn("1 file with a test file's name kept", tab.status.text())
 
+    def test_info_button_tells_the_version(self):
+        import disky
+        from PySide6.QtWidgets import QMessageBox
+        self.open("good")
+        shown, real = [], QMessageBox.about
+        QMessageBox.about = staticmethod(lambda parent, title, text: shown.append((title, text)))
+        self.addCleanup(setattr, QMessageBox, "about", real)
+        self.win.info_button.click()
+        self.assertEqual(shown[0][0], "About Disky Business")
+        self.assertIn("Disky Business " + disky.__version__, shown[0][1])
+
     def test_theme_button_changes_everything_at_once(self):
         tab = self.run_to_end("bad")
         seen = []

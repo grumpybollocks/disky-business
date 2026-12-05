@@ -9,6 +9,7 @@ from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow,
                                QMessageBox, QPushButton, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
+import disky
 from disky import advice, tips
 
 from . import drives as drives_mod
@@ -394,6 +395,10 @@ class MainWindow(QMainWindow):
         self.theme_button = QPushButton()
         self.theme_button.setObjectName("themebutton")
         self.theme_button.clicked.connect(self.next_theme)
+        self.info_button = QPushButton("i")
+        self.info_button.setObjectName("infobutton")
+        self.info_button.setToolTip("About Disky Business")
+        self.info_button.clicked.connect(self.show_about)
         self.tip_line = QLabel()
         self.tip_line.setWordWrap(True)
         self.tip_line.setObjectName("tipline")
@@ -413,7 +418,13 @@ class MainWindow(QMainWindow):
             page.busy_changed.connect(self.on_busy)
             self.pages.append(page)
             self.tabs.addTab(page, cls.title)
-        self.tabs.setCornerWidget(self.theme_button, Qt.TopRightCorner)
+        corner = QWidget()
+        row = QHBoxLayout(corner)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(self.info_button)
+        row.addWidget(self.theme_button)
+        self.tabs.setCornerWidget(corner, Qt.TopRightCorner)
         self._tab = 0
         self.tabs.currentChanged.connect(self.on_tab)
         self._label_theme_button()
@@ -506,6 +517,15 @@ class MainWindow(QMainWindow):
         self.admin_button.setToolTip("A job is running: the admin session can be ended when it is done." if working
                                      else ADMIN_TIP)
         dress(self, self.theme)                         # Start became Stop, or the other way round
+
+    def show_about(self):
+        QMessageBox.about(self, "About Disky Business",
+                          f"<b>Disky Business {disky.__version__}</b><br>"
+                          "Fill a drive, read it back, see every block.<br><br>"
+                          "Free software, GPL-3.0-or-later.<br>"
+                          f'<a style="color:{self.theme.text}" '
+                          'href="https://github.com/grumpybollocks/disky-business">'
+                          "github.com/grumpybollocks/disky-business</a>")
 
     def _label_theme_button(self):
         self.theme_button.setText("Look: " + self.theme.label)
