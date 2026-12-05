@@ -13,7 +13,6 @@ try:
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QApplication
     from diskygui.mapwidget import BlockMap, MARGIN
-    from diskygui.theme import THEMES
     HAVE_QT = True
 except ImportError as missing:
     if "PySide6" not in str(missing):

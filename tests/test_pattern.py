@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import unittest
 
-import numpy as np
-
 from disky import pattern
 
 MASK = (1 << 64) - 1

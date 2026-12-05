@@ -108,8 +108,6 @@ class ModernLook(unittest.TestCase):
             self.assertIn("border-radius", css, name)
             self.assertNotIn("border-image", css, name)                # no bevel pictures
             self.assertIn(f"QPushButton#primary {{ background: {t.title}", css, name)
-            from PySide6.QtGui import QColor
-
             def contrast(one, two):                                     # the usual contrast ratio, 1 to 21
                 def light(c):
                     parts = [v / 255 for v in QColor(c).getRgb()[:3]]

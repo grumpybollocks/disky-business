@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 _CALL = ["busctl", "--json=short", "call", "org.freedesktop.UDisks2", "/org/freedesktop/UDisks2",
          "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"]
 _P = "org.freedesktop.UDisks2."
-TEST_FOLDER = "Disky Business test files"
-NTFS = {"ntfs", "ntfs3"}                     # file-system types udisks2 reports for Windows drives      # made in the home folder when the drive has no folder of its own
+TEST_FOLDER = "Disky Business test files"     # made in the home folder when the drive has no folder of its own
+NTFS = {"ntfs", "ntfs3"}                     # file-system types udisks2 reports for Windows drives
 
 
 @dataclass
