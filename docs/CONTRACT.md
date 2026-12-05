@@ -50,16 +50,21 @@ found: `bad`, then `overwritten`, then `changed`.
 | `verdict` | Exit | Meaning |
 |---|---|---|
 | `good` | 0 | All data correct, and at least 99 % of it was fetched from the drive |
-| `bad` | 1 | Any sector not good, or data missing |
+| `bad` | 1 | Any sector not good, a block the drive could not read, or data missing |
 | `not_verified` | 2 | Data matched, but the kernel did not fetch it from the drive, so it proves nothing |
 | `nothing_to_check` | 3 | No test files |
 | `stopped` | 130 | Stopped by the user; test files are left in place |
 
 Other exits: 3 for an `error` event.
 
+`verify` on its own cannot know how much a test wrote, so a lost end of the test data (the last files gone, the
+last file cut short) goes unseen. `verify --expect-bytes N` gives it that amount: whatever is missing at the end
+then counts as missing, and the verdict is `bad`. The window passes it for "Check test files again" when it ran
+the test itself in the same session; the command line's NOT VERIFIED message names the number.
+
 ## Warning and error codes
 
-`system_drive`, `memory_folder` (the folder is in the computer's memory, tmpfs or ramfs, not on a drive: the figures and the verdict are about memory; sent instead of `system_drive`, the reserve is kept), `short_file`, `stopped`, `test_file`, `kept_file` (a file with a test file's name but no test data in it; `clean` never removes it), `reserve_reached` (free space dropped during writing; writing stopped to keep the reserve), `missing_file` (a test file in the middle of the numbering is gone; counted as missing), `timeout` (a system tool ran past its time limit and was ended) (warnings); `no_folder`, `existing_files`, `os_error` (errors).
+`system_drive`, `memory_folder` (the folder is in the computer's memory, tmpfs or ramfs, not on a drive: the figures and the verdict are about memory; sent instead of `system_drive`, the reserve is kept), `short_file`, `stopped`, `test_file`, `kept_file` (a file with a test file's name but no test data in it; `clean` never removes it), `reserve_reached` (free space dropped during writing; writing stopped to keep the reserve), `missing_file` (a test file in the middle of the numbering is gone; counted as missing), `timeout` (a system tool ran past its time limit and was ended), `read_error` (the drive could not read a block of a test file: that block is sent as a `bad` block with all its sectors bad, and the check goes on with the next block; the first five are named one by one, more are summed up in one last `read_error`) (warnings); `no_folder`, `existing_files`, `os_error` (errors).
 
 ## Defragment all (added 2026-11-27, still contract version 1)
 
@@ -159,12 +164,14 @@ line on its input: `{"cmd": "trim", "target": "/folder", "options": []}`. It run
 as options, one job at a time; anything else is an `error` with code `refused`. A job prints its own events
 (`start` first) and ends with `helper_done` (`code`: that job's exit code). The line `stop` stops the running
 job. The helper ends when its input closes or after 15 minutes without a job (`helper_closed`, `reason`
-`idle`).
+`idle`). Its input closing means the window is gone (closed, crashed or killed): the running job is stopped too,
+and a request still waiting is not run. SIGTERM does the same.
 
 ## Stopping
 
 SIGINT or SIGTERM stops a run cleanly (exit 130). With `--stdin-stop`, a line `stop` on standard input does the
 same; the window always passes it, because it cannot send a signal to an engine running with admin rights.
+Standard input closing stops it too: the window that would show the result is gone.
 `defrag`, `trim` and `fragscan` stop too: the system tool is asked to stop, and a defragmented file is still
 checked afterwards. A Stop that arrives while the engine starts gives `start`, a `stopped` warning and `done`.
 

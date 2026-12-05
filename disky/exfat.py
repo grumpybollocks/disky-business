@@ -35,8 +35,15 @@ class Volume:
             raise ExfatError("This is not an exFAT volume.")
         fat_off, fat_len, heap_off, self.count, self.root = struct.unpack_from("<5I", boot, 80)
         sector_shift, cluster_shift = boot[108], boot[109]
+        volume_sectors = struct.unpack_from("<Q", boot, 72)[0]
         if not (9 <= sector_shift <= 12 and sector_shift + cluster_shift <= 25 and self.count > 0):
             raise ExfatError("The exFAT boot sector holds impossible sizes.")
+        # The clusters must fit in the volume and the table must lie before them: a damaged boot sector could
+        # otherwise ask for up to 16 GiB of allocation table in one read (as admin, through the helper).
+        size = self.f.seek(0, 2)                    # the real size; for a drive too, where st_size is 0
+        if ((volume_sectors << sector_shift) > size or heap_off > volume_sectors or fat_off + fat_len > heap_off
+                or self.count > (volume_sectors - heap_off) >> cluster_shift):
+            raise ExfatError("The exFAT boot sector holds sizes that do not fit the volume.")
         self.sector = 1 << sector_shift
         self.cluster = self.sector << cluster_shift
         self.heap = heap_off * self.sector
@@ -62,24 +69,13 @@ class Volume:
         clusters = -(-length // self.cluster)
         if no_fat_chain:
             return [[first, min(clusters, self.count + 2 - first)]]
-        out, c, steps = [], first, 0
-        while self.valid(c) and steps < clusters:
-            if out and out[-1][0] + out[-1][1] == c:
-                out[-1][1] += 1
-            else:
-                out.append([c, 1])
-            steps += 1
-            if steps > self.count:
-                raise ExfatError("The exFAT allocation table loops.")
-            c = int(self.fat[c])
-            if c >= _END:
-                break
-        return out
+        return self.chain(first, clusters)
 
-    def chain(self, first):
-        """A FAT chain of unknown length (the root directory), as pieces."""
+    def chain(self, first, limit=None):
+        """A FAT chain as pieces: at most `limit` clusters, or to its end when the length is not known (the root
+        directory)."""
         out, c, steps = [], first, 0
-        while self.valid(c):
+        while self.valid(c) and (limit is None or steps < limit):
             if out and out[-1][0] + out[-1][1] == c:
                 out[-1][1] += 1
             else:

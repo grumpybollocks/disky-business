@@ -53,7 +53,10 @@ def _bus(args, run, timeout=60, ask=True):
                capture_output=True, text=True, timeout=timeout)
     if done.returncode != 0:
         raise Refused(_plain(done.stderr or done.stdout or ""))
-    return json.loads(done.stdout).get("data") if done.stdout.strip() else None
+    try:
+        return json.loads(done.stdout).get("data") if done.stdout.strip() else None
+    except (ValueError, AttributeError):
+        raise Refused("The system's drive service gave an answer that cannot be read.") from None
 
 
 def _plain(error):

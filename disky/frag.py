@@ -9,7 +9,10 @@ import fcntl
 import hashlib
 import os
 import shutil
+import stat
 import struct
+
+import numpy as np
 
 from . import mounts, proc
 
@@ -43,7 +46,6 @@ def _same_device(path, device):
         st = os.lstat(path)
     except OSError:
         return False
-    import stat
     return stat.S_ISDIR(st.st_mode) and st.st_dev == device
 
 
@@ -183,7 +185,6 @@ def layout(spans, kind, fs_bytes, max_blocks=LAYOUT_BLOCKS):
     spans = [(physical, length, rank)]. On ext4 and XFS the places are offsets on the file system, which starts
     at 0 and is `fs_bytes` long. On btrfs they are places in btrfs's own address space, which does not start at
     0 and is not the order on the disk: the map then spans from the first to the last place found."""
-    import numpy as np
     if kind == "btrfs" and spans:
         base = min(p for p, _, _ in spans)
         end = max(p + n for p, n, _ in spans)
@@ -203,7 +204,6 @@ def layout(spans, kind, fs_bytes, max_blocks=LAYOUT_BLOCKS):
 
 def layout_ranges(state):
     """Run-length form: (first block, count, state name), free runs left out."""
-    import numpy as np
     if len(state) == 0:
         return
     cuts = np.flatnonzero(np.diff(state)) + 1
@@ -217,7 +217,6 @@ def layout_ranges(state):
 def scan_folder(folder, worst=50, stop=None, with_layout=False):
     """Read-only: how fragmented the files under `folder` are. Stays on the folder's own file system.
     With `with_layout`, also where their pieces lie ("layout": see layout())."""
-    import stat
     kind = fs_type(folder)
     if kind in HANDS_OFF:
         raise NotSupported("NTFS drives are not scanned: Linux may change a damaged NTFS drive just by reading it.")

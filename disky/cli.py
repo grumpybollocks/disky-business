@@ -20,7 +20,7 @@ def parse_size(text):
     number = text[:-1] if text[-1:] in _UNITS else text
     try:
         value = int(float(number) * mult)
-    except ValueError:
+    except (ValueError, OverflowError):                 # OverflowError: "inf", "1e400G"
         raise argparse.ArgumentTypeError(f"not a size: {text!r} (use e.g. 500M, 2G)")
     if value < 0:
         raise argparse.ArgumentTypeError("size cannot be negative")
@@ -96,7 +96,7 @@ class Printer:
             self._say("No test files here. Nothing to remove.")
         elif kind in ("frag_files", "frag_summary") and not ev["files"] and not ev.get("skipped"):
             self._say(NO_FILES)
-        elif kind == "frag_files":
+        elif kind in ("frag_files", "frag_summary"):        # exFAT's frag_summary has none of the extra fields
             pct = 100 * ev["fragmented_files"] / ev["files"] if ev["files"] else 0
             self._say(f"{ev['fragmented_files']} of {ev['files']} files are in more than one piece ({pct:.1f} %), "
                       f"holding {human(ev['fragmented_bytes'])} of {human(ev['file_bytes'])}.")
@@ -126,12 +126,6 @@ class Printer:
                       + (f" Left alone: {ev['compressed']} compressed." if ev.get("compressed") else "")
                       + (f" {ev['skipped']} the tool could not do." if ev["skipped"] else "")
                       + (" Stopped." if ev["stopped"] else ""))
-        elif kind == "frag_summary":
-            pct = 100 * ev["fragmented_files"] / ev["files"] if ev["files"] else 0
-            self._say(f"{ev['fragmented_files']} of {ev['files']} files are in more than one piece ({pct:.1f} %), "
-                      f"holding {human(ev['fragmented_bytes'])} of {human(ev['file_bytes'])}.")
-            for w in ev.get("worst", []):
-                self._say(f"  {w['pieces']} pieces  {human(w['bytes'])}  {w['path']}")
         elif kind == "fs_result":
             self._say(f"{ev['action'].capitalize()} of {ev['device']} ({ev['fs']}): {ev['message']}")
         elif kind == "surface_start":
@@ -201,7 +195,8 @@ class Printer:
             return f"Drive is good. {human(ev['bytes_read'])} of test data read back from the drive, all correct."
         if ev["verdict"] == "bad":
             lost = (s["changed"] + s["bad"] + s["overwritten"]) * 512 + ev["missing_bytes"]
-            return (f"Drive is BAD. {human(lost)} of {human(ev['bytes_read'] + ev['missing_bytes'])} came back "
+            whole = sum(s.values()) * 512 + ev["missing_bytes"]          # also counts blocks that could not be read
+            return (f"Drive is BAD. {human(lost)} of {human(whole)} came back "
                     "wrong or missing"
                     + ("" if ev.get("first_bad_offset") is None else f", first at {human(ev['first_bad_offset'])}")
                     + ". "
@@ -210,7 +205,7 @@ class Printer:
         if ev["verdict"] == "not_verified":
             return ("NOT VERIFIED. The data matched, but it came from the computer's memory, not from the drive "
                     f"({ev['read_from_drive_pct']}% read from the drive). Unplug the drive, plug it back in and "
-                    "run: disky verify <folder>")
+                    f"run: disky verify <folder> --expect-bytes {ev['bytes_read'] + ev['missing_bytes']}")
         if ev["verdict"] == "stopped":
             return "Stopped. Test files are left in place. Remove them with: disky clean <folder>"
         return "No test files found. Nothing was checked."
@@ -353,6 +348,8 @@ def _fill(args, emit, stop):
             if stop.is_set():
                 emit({"event": "warning", "code": "stopped", "message": STOPPED_WORDS})
             return 130 if stop.is_set() else 0
+    if written is None:
+        written = getattr(args, "expect_bytes", None)  # verify alone: what the test wrote, if the caller knows it
     summary = engine.verify(args.folder, emit, expect_bytes=written, stop=stop)
     return EXIT[summary["verdict"]]
 
@@ -528,6 +525,11 @@ def _speed_options(s):
     s.add_argument("--seconds", type=float, default=5.0, help="length of each random test (default 5)")
 
 
+def _verify_options(s):
+    s.add_argument("--expect-bytes", type=parse_size, metavar="SIZE",
+                   help="how much the test wrote; without it a lost end of the test data cannot be noticed")
+
+
 def _clean_options(s):
     s.add_argument("--yes", action="store_true", help="really remove the listed test files")
 
@@ -546,7 +548,7 @@ def _helper(args, emit, stop):
     def job(argv, job_stop):
         parsed = _parser().parse_args(argv)
         return _run(COMMANDS[parsed.cmd], parsed, emit, job_stop)
-    return helper.serve(emit, job)
+    return helper.serve(emit, job, stop=stop)
 
 
 class Command:
@@ -562,7 +564,7 @@ class Command:
 COMMANDS = {c.name: c for c in (
     Command("test", "write test files, then check them", _fill, _fill_options),
     Command("write", "write test files only", _fill, _fill_options),
-    Command("verify", "check test files that are already there", _fill),
+    Command("verify", "check test files that are already there", _fill, _verify_options),
     Command("clean", "list the test files; remove them with --yes", _clean, _clean_options),
     Command("speed", "measure read and write speed with one temporary file", _speed, _speed_options,
             existing=_SPEED_THERE),
@@ -593,11 +595,12 @@ COMMANDS = {c.name: c for c in (
 
 def _listen(stop):
     """With --stdin-stop: a line "stop" on standard input stops the run. The window uses this, because it
-    cannot send a signal to an engine that runs with admin rights."""
+    cannot send a signal to an engine that runs with admin rights. The input closing (the window crashed or was
+    killed) stops it too: nobody is left to show the result to."""
     for line in sys.stdin:
         if line.strip() == "stop":
-            stop.set()
-            return
+            break
+    stop.set()
 
 
 def _parser():

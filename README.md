@@ -35,6 +35,9 @@ Six looks: Neon night (the one you start with), Modern light, Modern dark, Windo
 - Never reads Windows (NTFS) drives, which Linux may change just by reading them.
 - The admin password is asked once per session, not once per job. A small helper then stays until you close
   the app (or press "End") and runs only Disky's own fixed jobs. Most things need no password at all.
+  The helper runs Disky's code from wherever it is installed. Installed as a system package that is a folder
+  only root can change; run from a git clone or a virtual environment in your home folder, any program running
+  as you could change that code before you give the password.
 - Stop works at any moment (a repair, once started, is left to finish).
 - Mount, Unmount and Safely remove are in the drive list; the system and home partitions are never unmounted.
 - Never defragments a file that shares its data with a btrfs snapshot or a copy (it would be stored twice), and

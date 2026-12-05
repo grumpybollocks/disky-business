@@ -73,11 +73,20 @@ def request(line):
     return [cmd, target, "--json"] + checked
 
 
-def serve(emit, run_job, lines=None, idle=IDLE_SECONDS):
-    """Take requests until the input closes or nothing came for `idle` seconds. `run_job(argv, stop)` runs one
-    command and returns its exit code. `lines` is an iterable of input lines (standard input by default)."""
+def serve(emit, run_job, lines=None, idle=IDLE_SECONDS, stop=None):
+    """Take requests until the input closes, `stop` is set (a kill signal) or nothing came for `idle` seconds.
+    `run_job(argv, stop)` runs one command and returns its exit code. `lines` is an iterable of input lines
+    (standard input by default). When the input closes or `stop` is set, the running job is stopped too: a
+    window that crashed must not leave a job with admin rights running for hours."""
     todo = queue.Queue()
     current = {"stop": None}
+    gone = threading.Event()
+
+    def end():
+        gone.set()
+        if current["stop"] is not None:
+            current["stop"].set()
+        todo.put(None)
 
     def read():
         for raw in (lines if lines is not None else sys.stdin):
@@ -87,8 +96,10 @@ def serve(emit, run_job, lines=None, idle=IDLE_SECONDS):
                     current["stop"].set()
             elif line:
                 todo.put(line)
-        todo.put(None)                              # the window is gone
+        end()                                       # the window is gone
     threading.Thread(target=read, daemon=True).start()
+    if stop is not None:
+        threading.Thread(target=lambda: (stop.wait(), end()), daemon=True).start()
     emit({"event": "helper_ready"})
     while True:
         try:
@@ -96,7 +107,7 @@ def serve(emit, run_job, lines=None, idle=IDLE_SECONDS):
         except queue.Empty:
             emit({"event": "helper_closed", "reason": "idle"})
             return 0
-        if line is None:
+        if line is None or gone.is_set():           # a request still queued when the window went: not run
             return 0
         try:
             argv = request(line)
@@ -105,6 +116,8 @@ def serve(emit, run_job, lines=None, idle=IDLE_SECONDS):
             emit({"event": "helper_done", "code": 3})
             continue
         current["stop"] = threading.Event()
+        if gone.is_set():                           # the window went just now, before end() could see this job
+            current["stop"].set()
         try:
             code = run_job(argv, current["stop"])
         except SystemExit:                           # the command line parser turned the request down

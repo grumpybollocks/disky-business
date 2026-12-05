@@ -14,12 +14,11 @@ import os
 import random
 import time
 
-from .engine import BLOCK, ExistingFiles, _read_bytes_counter
+from .engine import BLOCK, READ_PROOF_PCT, ExistingFiles, _free, _read_bytes_counter
 
 NAME = "disky-speed.tmp"
 SLICE = 32 * BLOCK          # one sample on the sequential graphs
 SMALL = 4096                # the "4K" of the random tests
-READ_PROOF_PCT = 99.0
 TESTS = ("seq_write", "seq_read", "rand_read", "rand_write")
 
 
@@ -38,11 +37,6 @@ def _open_direct(path, flags):
         if e.errno not in (errno.EINVAL, errno.ENOTSUP):
             raise
         return os.open(path, flags), False
-
-
-def _free(folder):
-    vfs = os.statvfs(folder)
-    return vfs.f_bavail * vfs.f_frsize
 
 
 def _room(folder, need, keep_free):
