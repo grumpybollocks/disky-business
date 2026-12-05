@@ -206,7 +206,7 @@ class Printer:
         if ev["verdict"] == "not_verified":
             return ("NOT VERIFIED. The data matched, but it came from the computer's memory, not from the drive "
                     f"({ev['read_from_drive_pct']}% read from the drive). Unplug the drive, plug it back in and "
-                    f"run: disky verify <folder> --expect-bytes {ev['bytes_read'] + ev['missing_bytes']}")
+                    "run: disky verify <folder>")
         if ev["verdict"] == "stopped":
             return "Stopped. Test files are left in place. Remove them with: disky clean <folder>"
         return "No test files found. Nothing was checked."
@@ -322,6 +322,9 @@ def _clean(args, emit, stop):
             files.append((-1, leftover))
     except OSError:
         pass
+    record = os.path.join(args.folder, engine.RECORD)
+    if engine._read_record(record) is not None:         # the test's own record; a file of that name that is not
+        files.append((-1, record))                      # ours is not even listed
     kept = [p for n, p in files if n >= 0 and not engine.is_test_data(p)]
     files = [(n, p) for n, p in files if p not in kept]
     for path in kept:

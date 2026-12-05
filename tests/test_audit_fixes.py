@@ -138,6 +138,8 @@ class Engine(unittest.TestCase):
         state = {"n": 0}
 
         def full_once(fd):
+            if not os.readlink(f"/proc/self/fd/{fd}").endswith(".h2w"):
+                return real(fd)                 # the test's record (disky-test.json) is flushed before the data
             state["n"] += 1
             if state["n"] == 1:
                 raise OSError(errno.ENOSPC, "No space left on device")

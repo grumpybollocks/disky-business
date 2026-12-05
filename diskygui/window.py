@@ -99,7 +99,6 @@ class TestTab(TabBase):
         self.model = MapModel()
         self.map_of = ""                                # the folder the map was drawn for
         self.summary = None
-        self.written = {}                               # folder -> bytes the last test there wrote
         self.verdict_state = None
         self.drive_list, self.health, self.refresh = self.panel.drive_list, self.panel.health, self.panel.refresh
         self.folder_box, self.choose = self.panel.folder_box, self.panel.choose
@@ -198,7 +197,6 @@ class TestTab(TabBase):
             text, old = result if isinstance(result, tuple) else (None, False)
             self.plan.setText(text if isinstance(text, str) else "Press \"Start test\" to test this drive.")
             self.old_files = bool(old)                  # test files from before: check or delete them first
-            self.forget_written(folder)
             self.update_buttons()
 
     def update_buttons(self):
@@ -223,10 +221,7 @@ class TestTab(TabBase):
 
     def check_existing(self):
         if self.mode is None and self.folder:
-            # How much the test wrote here, so a check after re-plugging notices a lost end of the data too.
-            # shortcut: kept only while the window is open; a check after restarting the app cannot notice it.
-            n = self.written.get(self.folder)
-            self._begin("verify", *(("--expect-bytes", str(n)) if n else ()))
+            self._begin("verify")       # the engine reads how much was written from the test's record
 
     def remove_files(self):
         if self.mode is None and self.folder and self.confirm(
@@ -313,10 +308,6 @@ class TestTab(TabBase):
                          "so it may not be ours. Delete by hand if you are sure.")
             self.status.setText(text)
         else:
-            s = self.summary or {}
-            if mode == "test" and s.get("verdict") in ("good", "bad", "not_verified"):
-                # every sector checked (unreadable ones too) plus what was missing: what the test wrote
-                self.written[self.folder] = sum((s.get("sectors") or {}).values()) * 512 + int(s.get("missing_bytes") or 0)
             self._verdict(*self._judge(code))
         self.set_busy(None)
         folder, old_of = self.folder, self.old_of
@@ -326,14 +317,7 @@ class TestTab(TabBase):
     def old_read(self, folder, result):
         if self.folder == folder and self.mode is None:
             self.old_files = result is True
-            self.forget_written(folder)
             self.update_buttons()
-
-    def forget_written(self, folder):
-        """No test files there now: what a test once wrote there no longer describes them. Kept, it would make a
-        later check call files from another test (made outside the app) incomplete: a false "Drive is bad"."""
-        if not self.old_files:
-            self.written.pop(folder, None)
 
     def _judge(self, code):
         s = self.summary or {}

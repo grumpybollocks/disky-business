@@ -130,7 +130,8 @@ class CommandLine(unittest.TestCase):
             self.assertTrue(os.path.exists(mine))
             self.assertTrue(os.path.exists(os.path.join(folder, "4.h2w", "inside.txt")))
             self.assertEqual([e["code"] for e in events if e.get("code") == "kept_file"], ["kept_file"])
-            self.assertEqual((events[-1]["removed_files"], events[-1]["kept_files"]), (1, 1))
+            # removed: 1.h2w and the test's own record (disky-test.json); kept: the user's 3.h2w
+            self.assertEqual((events[-1]["removed_files"], events[-1]["kept_files"]), (2, 1))
 
     def test_verify_ignores_a_folder_with_the_name(self):
         with Folder() as folder:

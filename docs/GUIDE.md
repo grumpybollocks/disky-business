@@ -31,6 +31,10 @@ right changes the colours.
 | Bad | Came back wrong |
 | Wrong place | Holds test data that belongs somewhere else: the sign of a drive with fake capacity |
 
+Beside the test files lies a small note, `disky-test.json`, saying how much was written. With it, **Check test
+files again** also notices when the end of the test data is gone (a drive that dropped what it had not yet stored),
+even after restarting the app or on another computer. f3 ignores it; **Delete test files** removes it.
+
 **Save report...** saves the result as a text file: the drive, the verdict, the numbers and every damaged
 place (the first 200, then how many more). The Surface tab has the same button. The serial number is never in it.
 

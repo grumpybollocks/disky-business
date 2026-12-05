@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fill a folder with test files and read them back. Events: docs/CONTRACT.md."""
 import errno
+import json
 import os
 import queue
 import re
@@ -65,6 +66,96 @@ def is_test_data(path):
     if not whole:
         return False
     return bool((pattern.classify(head[:whole], 0) != pattern.BAD).any())
+
+
+# The test's own record of how much it wrote, so a later check (after re-plugging, after restarting the app, from the
+# command line) can tell a lost end of the test data. f3 ignores it (f3 10.0, src/libfile.c: is_my_file() accepts
+# only digits + ".h2w"), and Delete test files removes it.
+RECORD = "disky-test.json"
+RECORD_BYTES = 512              # fixed size: made before writing and overwritten in place, so a full drive takes it
+MTIME_SLACK_NS = 2 * 10 ** 9    # FAT keeps file times in 2-second steps
+
+
+def _record_bytes(written):
+    return json.dumps({"disky_test_record": 1, "written_bytes": written}).ljust(RECORD_BYTES).encode()
+
+
+def _read_record(path):
+    """The record as a dict, or None when there is none or the file of that name is not ours."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            rec = json.loads(os.read(fd, RECORD_BYTES + 1))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and rec.get("disky_test_record") == 1 else None
+
+
+def _start_record(folder):
+    """Make the record before writing, while there is space; it says "not known" until the end. Its path, or None
+    when it cannot be made or a file of that name that is not ours is there (never touched)."""
+    path = os.path.join(folder, RECORD)
+    if os.path.lexists(path) and _read_record(path) is None:
+        return None
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+        try:
+            os.write(fd, _record_bytes(None))
+            os.fdatasync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    return path
+
+
+def _finish_record(path, written):
+    """Put the real amount in the record, in place. On a full copy-on-write drive (btrfs) even that can fail: the
+    record then keeps saying "not known", which costs the check nothing but the end-of-data comparison."""
+    if path is None:
+        return
+    if not written:                         # nothing was written: nothing is left behind either
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_NOFOLLOW)
+        try:
+            os.pwrite(fd, _record_bytes(written), 0)
+            os.fdatasync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def recorded_bytes(folder):
+    """How much the test wrote, from its record; None when there is no usable record or it does not belong to the
+    test files there now.
+
+    The record is finished after the last test data, so every file of its test is older than the record. A test
+    file made later (another program wrote new test files and left the record) is newer: then the record is not
+    used. Lost data does not make a file newer, so a lost end is still noticed. The times come from the same drive,
+    so this holds after re-plugging and on another computer (FAT keeps local time; the zone cancels out). FAT keeps
+    times in 2-second steps: hence the slack. Inode numbers are not used: FAT and exFAT make them up at every mount."""
+    path = os.path.join(folder, RECORD)
+    rec = _read_record(path)
+    if rec is None or type(rec.get("written_bytes")) is not int:
+        return None
+    try:
+        made = os.lstat(path).st_mtime_ns
+        newest = max((os.lstat(p).st_mtime_ns for _, p in test_files(folder)), default=None)
+    except OSError:
+        return None
+    if newest is None or newest > made + MTIME_SLACK_NS:
+        return None
+    return rec["written_bytes"]
 
 
 def _free(folder):
@@ -135,6 +226,7 @@ def write(folder, emit, size=None, reserve=0, file_bytes=GIB, stop=None):
     stop = stop or threading.Event()
     if test_files(folder):
         raise ExistingFiles(folder)
+    record = _start_record(folder)          # before the drive fills up
     vfs = os.statvfs(folder)
     free = vfs.f_bavail * vfs.f_frsize
     target = None
@@ -232,12 +324,16 @@ def write(folder, emit, size=None, reserve=0, file_bytes=GIB, stop=None):
         total += in_file
         number += 1
     prog.add(0, force=True)
+    _finish_record(record, total)           # after the last data was flushed; also after Stop
     return total
 
 
 def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, stop=None):
-    """Read every test file back and check it. Returns the summary event."""
+    """Read every test file back and check it. Returns the summary event. Without `expect_bytes`, the test's own
+    record (disky-test.json) says how much was written, when it has one that fits the files."""
     stop = stop or threading.Event()
+    if expect_bytes is None:
+        expect_bytes = recorded_bytes(folder)
     files = test_files(folder)
     total = sum(os.path.getsize(p) for _, p in files)
     emit({"event": "phase", "phase": "verify", "total_bytes": total, "free_bytes": None})

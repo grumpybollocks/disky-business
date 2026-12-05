@@ -137,11 +137,45 @@ class Engine(unittest.TestCase):
         summary = next(e for e in out if e["event"] == "summary")
         self.assertEqual((code, summary["verdict"], summary["missing_bytes"]), (1, "bad", 8 * MIB))
 
-    def test_4_not_verified_tells_how_to_check_again_with_the_amount(self):
-        words = cli.Printer(False).verdict({"verdict": "not_verified", "read_from_drive_pct": 3.0,
-                                            "bytes_read": 16 * MIB, "missing_bytes": 0,
-                                            "sectors": {"good": 0, "changed": 0, "bad": 0, "overwritten": 0}})
-        self.assertIn(f"--expect-bytes {16 * MIB}", words)
+    def test_item1_a_later_check_alone_notices_a_lost_end_from_the_tests_record(self):
+        with Folder() as d:
+            events(["write", d, "--size", "16M", "--keep-free", "0"])
+            self.assertEqual(engine.recorded_bytes(d), 16 * MIB)
+            first = os.path.join(d, "1.h2w")
+            st = os.stat(first)
+            os.truncate(first, 8 * MIB)                         # the end of the data is lost (unplugged too early);
+            os.utime(first, ns=(st.st_atime_ns, st.st_mtime_ns))   # lost data leaves the file's time as it was
+            code, out = events(["verify", d])                   # no amount given: a restart, or the command line
+        summary = next(e for e in out if e["event"] == "summary")
+        self.assertEqual((code, summary["verdict"], summary["missing_bytes"]), (1, "bad", 8 * MIB))
+
+    def test_item1_a_record_that_does_not_fit_the_files_is_never_used(self):
+        with Folder() as d:
+            events(["write", d, "--size", "16M", "--keep-free", "0"])
+            first = os.path.join(d, "1.h2w")
+            os.truncate(first, 8 * MIB)
+            st = os.stat(first)
+            os.utime(first, ns=(st.st_atime_ns, st.st_mtime_ns + 10 ** 10))   # made again by another program, later
+            self.assertIsNone(engine.recorded_bytes(d))
+            code, out = events(["verify", d])
+        summary = next(e for e in out if e["event"] == "summary")
+        self.assertEqual(summary["missing_bytes"], 0)            # no false "Drive is bad" from an old record
+
+    def test_item1_the_record_is_ours_alone_and_delete_takes_it(self):
+        with Folder() as d:
+            events(["write", d, "--size", "4M", "--keep-free", "0"])
+            record = os.path.join(d, engine.RECORD)
+            self.assertEqual(os.path.getsize(record), engine.RECORD_BYTES)
+            self.assertEqual([n for n, _ in engine.test_files(d)], [0])          # f3's names only: not a test file
+            events(["clean", d, "--yes"])
+            self.assertEqual(os.listdir(d), [])                  # Delete test files takes the record too
+            with open(record, "w") as f:                         # someone's own file of that name
+                f.write("my notes")
+            events(["write", d, "--size", "4M", "--keep-free", "0"])
+            self.assertEqual(open(record).read(), "my notes")    # never touched
+            code, out = events(["clean", d, "--yes"])
+            self.assertEqual(open(record).read(), "my notes")    # nor deleted
+            self.assertNotIn(record, [e.get("message", "") for e in out][0])
 
     def test_5_a_separate_var_partition_counts_as_the_system_drive(self):
         info = mountinfo(("/", "btrfs", "/dev/sda2"), ("/var", "ext4", "/dev/sda3"), ("/mnt/usb", "vfat", "/dev/sdb1"))
@@ -225,22 +259,6 @@ FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_engine.py"
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")
 class Window(unittest.TestCase):
-    def test_4_check_again_after_not_verified_passes_the_amount_written(self):
-        app = QApplication.instance() or QApplication([])
-        win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "memory"]), drives=list)
-        self.addCleanup(win.close)
-        tab = win.pages[0]
-        tab.old_of = lambda folder: True            # the pretend test left its files, as a real one does
-        tab.set_folder("/a/folder")
-        tab.go.click()
-        end = time.monotonic() + 5
-        while tab.mode is not None:
-            self.assertLess(time.monotonic(), end)
-            app.processEvents()
-            time.sleep(0.005)
-        tab.check.click()
-        self.assertEqual(tab.runner.last_argv[-2:], ["--expect-bytes", str(200 * MIB)])
-
     def finished(self, scenario):
         app = QApplication.instance() or QApplication([])
         win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, scenario]), drives=list)
@@ -409,14 +427,3 @@ class Window(unittest.TestCase):
         tab.speeds, tab.mode = {"write": 0.4, "verify": 523.7}, "test"   # a dying card: never "0 MiB/s"
         self.assertIn("Writing 0.4 MiB/s, reading 524 MiB/s;", tab._pace())
 
-    def test_4_the_amount_is_forgotten_once_the_test_files_are_gone(self):
-        QApplication.instance() or QApplication([])
-        win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)
-        self.addCleanup(win.close)
-        tab = win.pages[0]
-        tab.set_folder("/a/folder")
-        tab.written["/a/folder"] = 200 * MIB
-        tab.old_read("/a/folder", True)             # still there (a test just ran): kept
-        self.assertIn("/a/folder", tab.written)
-        tab.old_read("/a/folder", False)            # deleted, here or outside the app: forgotten
-        self.assertNotIn("/a/folder", tab.written)
