@@ -9,7 +9,8 @@ right changes the colours.
 1. Pick the drive. If it says "Not mounted", press **Mount**.
 2. Read the line under the map: it says how much will be written and what happens to your files. Press
    **Start test**. The test fills the drive's free space with test files, then reads all of it back.
-   Each square of the map is a part of the drive. A bar shows how far it is, the speed and the time left.
+   Each square of the map is a part of the drive; hold the mouse over one to see where it lies and what its
+   blocks are ("At 2 048 MiB – 2 112 MiB: bad 3, good 61"). A bar shows how far it is, the speed and the time left.
    **Stop test** says "Stopping..." at once; it ends after the block in hand.
 3. Read the verdict.
 

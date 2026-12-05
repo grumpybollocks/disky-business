@@ -206,7 +206,7 @@ class SpeedTab(TabBase):
         caption = QLabel("Speed along the file, for the two runs in one go")
         caption.setObjectName("heading")
 
-        self.status = QLabel("Pick a drive, then press Start.")
+        self.status = QLabel("Pick a drive, then press Start speed test.")
         self.status.setWordWrap(True)                   # a long reason must never force the window wide
         self.status.setObjectName("status")
         self.go = QPushButton("Start speed test")

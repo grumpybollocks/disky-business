@@ -129,12 +129,14 @@ class BlockMap(QWidget):
     where = True                # False where a block is not a fixed 1 MiB of the drive (the Defrag map)
 
     def describe(self, i):
-        """The hover text for square i: where it lies (when known) and what its blocks are, in the legend's words."""
+        """The hover text for square i: where it lies (when known) and what its blocks are, in the legend's words:
+        "At 2 048 MiB – 2 112 MiB: bad 3, good 61"."""
         first, count = self.blocks_of(i)
         part = self.model.states[first:first + count]
         tally = np.bincount(part, minlength=len(NAMES)) if len(part) else np.zeros(len(NAMES), np.int64)
-        # worst first, the way the map itself shows a square
-        found = [f"{int(tally[k])} {self.words.get(NAMES[k], NAMES[k]).lower()}" for k in (5, 4, 3, 2, 1, 0)
+        # worst first, the way the map itself shows a square; the word first, so a legend label like
+        # "File in pieces" needs no plural: "file in pieces 9"
+        found = [f"{self.words.get(NAMES[k], NAMES[k]).lower()} {int(tally[k])}" for k in (5, 4, 3, 2, 1, 0)
                  if tally[k]]
         what = ", ".join(found) or self.words.get("untouched", "not touched").lower()
         if not self.where:

@@ -283,13 +283,15 @@ class Window(unittest.TestCase):
                       < sum(test.map.blocks_of(i)))
         a, n = test.map.blocks_of(square)
         bad = len(set(range(a, a + n)) & {2048, 2049, 2050})
-        good = f", {n - bad} good" if n > bad else ""
+        good = f", good {n - bad}" if n > bad else ""
         mib = lambda v: f"{v:,}".replace(",", " ")          # noqa: E731  (thousands grouped as on the SMART tab)
-        self.assertEqual(test.map.describe(square), f"At {mib(a)} MiB – {mib(a + n)} MiB: {bad} bad{good}")
+        self.assertEqual(test.map.describe(square), f"At {mib(a)} MiB – {mib(a + n)} MiB: bad {bad}{good}")
         wide = test.map
         wide.model.set_total_blocks(1 << 20)                 # 1 TiB: squares hundreds of MiB wide
+        wide.model.set_blocks(0, 1 << 20, 2)
+        wide.model.set_blocks(5, 1, 5)                       # one bad block among good ones: worst comes first
         wide.refresh()
-        self.assertRegex(wide.describe(1), r"^At \d+\.\d GiB – \d+\.\d GiB: ")
+        self.assertRegex(wide.describe(0), r"^At 0\.0 GiB – \d+\.\d GiB: bad 1, good \d+$")
         surface.model.set_total_blocks(10)
         surface.model.set_blocks(0, 10, 5)
         surface.map.resize(800, 400)
@@ -299,8 +301,31 @@ class Window(unittest.TestCase):
         defrag.model.set_blocks(0, 10, 5)
         defrag.map.resize(800, 400)
         defrag.map.refresh()
-        self.assertEqual(defrag.map.describe(0).split(": ")[1], "1 file in pieces")      # no place: unknown there
+        self.assertEqual(defrag.map.describe(0).split(": ")[1], "file in pieces 1")      # no place: unknown there
         self.assertNotIn("GiB", defrag.map.describe(0))
+
+    def test_item8_9_surface_result_card_and_very_slow_in_orange(self):
+        from diskygui import surfacetab
+        from diskygui.theme import THEMES as LOOKS
+        for look in LOOKS.values():                          # every look has its orange, used on map and legend
+            self.assertTrue(look.very_slow, look.name)
+        self.assertEqual(surfacetab.headline({"blocks": {"unreadable": 1, "very_slow": 3}}),
+                         ("bad", "Unreadable blocks found."))
+        self.assertEqual(surfacetab.headline({"blocks": {"very_slow": 3, "slow": 9}})[0], "overwritten")
+        self.assertEqual(surfacetab.headline({"blocks": {"fast": 9}, "stopped": True}), ("untouched", "Stopped."))
+        self.assertEqual(surfacetab.headline({"blocks": {"fast": 9}}), ("good", "Every block read in good time."))
+        QApplication.instance() or QApplication([])
+        win = MainWindow(theme=THEMES["neon"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)
+        self.addCleanup(win.close)
+        tab = win.pages[3]
+        self.assertEqual(tab.map.colours["overwritten"], THEMES["neon"].very_slow)
+        self.assertNotEqual(win.pages[0].map.colours["overwritten"], THEMES["neon"].very_slow)  # Test map: own blue
+        tab.result = {"blocks": {"fast": 5, "very_slow": 1}, "total_bytes": 6 << 20}
+        tab.on_finished(0, "")
+        self.assertTrue(tab.card_on)
+        self.assertEqual(tab.card.title.text(), "Very slow blocks found.")
+        self.assertIn(THEMES["neon"].very_slow, tab.card.mark.styleSheet())
+        self.assertIn("border: 1px solid", tab.card.mark.styleSheet())     # visible in every look
 
     def test_item4_a_good_verdict_says_how_fast_and_how_long(self):
         app = QApplication.instance() or QApplication([])

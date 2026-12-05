@@ -66,6 +66,38 @@ class ProgressLine(QWidget):
         self.right.setText(right)
 
 
+class VerdictCard(QFrame):
+    """A result, shown the same way on every tab that judges something: a colour mark, a title and a line under it.
+
+    The mark has a thin edge in the card's text colour: some state colours are faint on purpose (grey for "not
+    judged", a light green), and the edge keeps the mark visible in every look (WCAG 2.1, 3:1 for graphics)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("verdict")
+        self.mark = QLabel()
+        self.mark.setFixedSize(34, 34)
+        self.title = QLabel()
+        self.title.setWordWrap(True)
+        self.title.setObjectName("verdict_title")
+        self.detail = QLabel()
+        self.detail.setWordWrap(True)
+        words = QVBoxLayout()
+        words.addWidget(self.title)
+        words.addWidget(self.detail)
+        row = QHBoxLayout(self)
+        row.addWidget(self.mark)
+        row.addLayout(words, 1)
+
+    def paint(self, colour, theme):
+        self.mark.setStyleSheet(f"background: {colour}; border: 1px solid {theme.field_text};")
+
+    def say(self, colour, theme, title, detail):
+        self.paint(colour, theme)
+        self.title.setText(title)
+        self.detail.setText(detail)
+
+
 class TabBase(QWidget):
     title = ""
     NOTE = ""                           # the hint under the folder box

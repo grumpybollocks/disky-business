@@ -7,7 +7,7 @@ import os
 import time
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from disky import advice, tips
@@ -23,7 +23,7 @@ from .defragtab import DefragTab
 from .smarttab import SmartTab
 from .speedtab import SpeedTab
 from .surfacetab import SurfaceTab, time_left as time_text
-from .tabbase import TabBase
+from .tabbase import TabBase, VerdictCard
 from .icons import dress
 from .theme import DEFAULT_THEME, THEMES, default_theme
 
@@ -105,29 +105,17 @@ class TestTab(TabBase):
         self.folder_box, self.choose = self.panel.folder_box, self.panel.choose
 
         self.map = BlockMap(self.model, theme)
-        self.map.words = dict(LEGEND)                   # hover: "At 2.3 GiB – 2.4 GiB: 4 bad, 60 good"
+        self.map.words = dict(LEGEND)                   # hover: "At 2.3 GiB – 2.4 GiB: bad 4, good 60"
         frame = self.framed(self.map)
         legend = self.legend(LEGEND)
         self.paint_legend(theme.states)
 
-        self.status = QLabel("Pick a drive, then press Start.")
+        self.status = QLabel("Pick a drive, then press Start test.")
         self.status.setWordWrap(True)                   # a long reason must never force the window wide
         self.status.setObjectName("status")
-        self.verdict = QFrame()
-        self.verdict.setObjectName("verdict")
-        self.verdict_mark = QLabel()
-        self.verdict_mark.setFixedSize(34, 34)
-        self.verdict_title = QLabel()
-        self.verdict_title.setWordWrap(True)
-        self.verdict_title.setObjectName("verdict_title")
-        self.verdict_detail = QLabel()
-        self.verdict_detail.setWordWrap(True)
-        words = QVBoxLayout()
-        words.addWidget(self.verdict_title)
-        words.addWidget(self.verdict_detail)
-        vrow = QHBoxLayout(self.verdict)
-        vrow.addWidget(self.verdict_mark)
-        vrow.addLayout(words, 1)
+        self.verdict = VerdictCard()
+        self.verdict_mark, self.verdict_title, self.verdict_detail = self.verdict.mark, self.verdict.title, \
+            self.verdict.detail
         self.stack = QStackedWidget()
         self.plan = QLabel("")                          # what Start will do, in plain words, before it is pressed
         self.plan.setWordWrap(True)
@@ -137,7 +125,10 @@ class TestTab(TabBase):
         self.stack.addWidget(self.plan)
         self.progress = self.progress_line()                  # a running test: bar, speed, time left
         self.stack.addWidget(self.progress)
-        self.stack.setFixedHeight(84)
+        # At least 84 px, taller when the text needs it: a fixed 84 cut a three-line verdict off in the looks
+        # with larger letters (seen on the picture sheet, 2026-12-05). A stack is as tall as its tallest page,
+        # so it does not jump between pages.
+        self.stack.setMinimumHeight(84)
 
         self.plan_of = test_plan                        # replaced in tests
         self.go = QPushButton("Start test")
@@ -176,7 +167,7 @@ class TestTab(TabBase):
         self.map.set_look(theme)
         self.paint_legend(theme.states)
         if self.verdict_state:
-            self.verdict_mark.setStyleSheet(f"background: {theme.states[self.verdict_state]};")
+            self.verdict.paint(theme.states[self.verdict_state], theme)
 
     # -- actions -------------------------------------------------------------------------------------------
     def on_folder(self, _folder, hint):
@@ -382,9 +373,7 @@ class TestTab(TabBase):
 
     def _verdict(self, state, title, detail):
         self.verdict_state = state
-        self.verdict_mark.setStyleSheet(f"background: {self.theme.states[state]};")
-        self.verdict_title.setText(title)
-        self.verdict_detail.setText(detail)
+        self.verdict.say(self.theme.states[state], self.theme, title, detail)
         self.stack.setCurrentWidget(self.verdict)
 
 
