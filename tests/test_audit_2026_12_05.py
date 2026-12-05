@@ -116,6 +116,19 @@ class Engine(unittest.TestCase):
             exfat.Volume(Image(bytes(boot) + bytes(4096)))
         self.assertLessEqual(max(asked), 512)
 
+    def test_item2_an_input_output_error_while_writing_has_its_own_code(self):
+        real_write = os.write
+
+        def fail(fd, data):
+            if os.readlink(f"/proc/self/fd/{fd}").endswith(".h2w"):
+                raise OSError(errno.EIO, os.strerror(errno.EIO), "2.h2w")
+            return real_write(fd, data)
+        with Folder() as d, mock.patch.object(engine.os, "write", fail):
+            code, out = events(["write", d, "--size", "16M", "--keep-free", "0"])
+        err = next(e for e in out if e["event"] == "error")
+        self.assertEqual((code, err["code"]), (3, "io_error"))
+        self.assertIn("input/output error", err["message"])
+
     def test_4_verify_alone_notices_the_end_is_missing_when_told_how_much_was_written(self):
         with Folder() as d:
             events(["write", d, "--size", "16M", "--keep-free", "0"])
@@ -228,6 +241,32 @@ class Window(unittest.TestCase):
         tab.check.click()
         self.assertEqual(tab.runner.last_argv[-2:], ["--expect-bytes", str(200 * MIB)])
 
+    def finished(self, scenario):
+        app = QApplication.instance() or QApplication([])
+        win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, scenario]), drives=list)
+        self.addCleanup(win.close)
+        tab = win.pages[0]
+        tab.set_folder("/a/folder")
+        tab.go.click()
+        end = time.monotonic() + 5
+        while tab.mode is not None:
+            self.assertLess(time.monotonic(), end)
+            app.processEvents()
+            time.sleep(0.005)
+        return tab
+
+    def test_item2_could_not_run_is_not_coloured_like_a_bad_drive(self):
+        tab = self.finished("refuse")                # test files already there: nothing about the drive
+        self.assertEqual((tab.verdict_title.text(), tab.verdict_state), ("Could not run.", "untouched"))
+        tab = self.finished("crash")                 # the engine died: nothing about the drive either
+        self.assertEqual(tab.verdict_state, "untouched")
+
+    def test_item2_the_drive_failing_while_writing_stays_red(self):
+        tab = self.finished("io_error")
+        self.assertEqual((tab.verdict_title.text(), tab.verdict_state), ("The drive stopped answering.", "bad"))
+        self.assertIn("input/output error", tab.verdict_detail.text())
+        self.assertIn("another port", tab.verdict_detail.text())
+
     def test_item4_a_good_verdict_says_how_fast_and_how_long(self):
         app = QApplication.instance() or QApplication([])
         win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)
@@ -243,6 +282,8 @@ class Window(unittest.TestCase):
         detail = tab.verdict_detail.text()
         self.assertIn("Every block matched. Writing 120 MiB/s;", detail)   # the engine's own average, MiB kept
         self.assertRegex(detail, r"; \d+ s in all\.$")
+        tab.speeds, tab.mode = {"write": 0.4, "verify": 523.7}, "test"   # a dying card: never "0 MiB/s"
+        self.assertIn("Writing 0.4 MiB/s, reading 524 MiB/s;", tab._pace())
 
     def test_4_the_amount_is_forgotten_once_the_test_files_are_gone(self):
         QApplication.instance() or QApplication([])

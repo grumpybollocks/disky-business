@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The disky command."""
 import argparse
+import errno
 import json
 import os
 import signal
@@ -648,5 +649,10 @@ def _run(command, args, emit, stop):
     except BrokenPipeError:
         raise                           # the reader is gone (e.g. `| head`): nobody to tell; __main__ ends quietly
     except OSError as e:
+        if e.errno == errno.EIO:            # the drive itself (or its cable) failed: not a mere refusal
+            emit({"event": "error", "code": "io_error",
+                  "message": f"The drive stopped answering (input/output error) at {e.filename or args.folder}. "
+                             "A failing drive, a loose cable or unplugging it does this."})
+            return 3
         emit({"event": "error", "code": "os_error", "message": f"{e.strerror}: {e.filename or args.folder}"})
         return 3

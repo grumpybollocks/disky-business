@@ -235,7 +235,7 @@ class TestTab(TabBase):
             self._begin("clean", "--yes")
 
     def _begin(self, mode, *extra):
-        self.summary, self.error = None, None
+        self.summary, self.error, self.error_code = None, None, None
         self.speeds, self.began = {}, time.monotonic()  # average MiB/s per phase, as the engine last said it
         self.phase = ""
         self.removed = 0
@@ -279,6 +279,7 @@ class TestTab(TabBase):
             self.tip(ev.get("message", ""))
         elif kind == "error":
             self.error = ev.get("message") or "The engine reported an error."
+            self.error_code = ev.get("code")
             if ev.get("code") == "existing_files":
                 self.error = ("This drive already holds Disky test files. Press \"Check test files again\" to "
                               "read them back, or \"Delete test files\" first.")
@@ -289,10 +290,15 @@ class TestTab(TabBase):
 
     def on_finished(self, code, crash):
         mode = self.mode
+        # Red is for the drive. A refusal or an engine crash says nothing about the drive: grey (a known limit was
+        # "a red Could not run reads like a bad drive"). Only the drive failing to answer stays red.
         if crash:
-            self._verdict("bad", "The test did not finish.", crash)
+            self._verdict("untouched", "The test did not finish.", crash)
+        elif self.error and getattr(self, "error_code", None) == "io_error":
+            self._verdict("bad", "The drive stopped answering.", self.error + " Try another port and another "
+                          "cable, then test again; if it happens again, the drive is failing.")
         elif self.error:
-            self._verdict("bad", "Could not run.", self.error)
+            self._verdict("untouched", "Could not run.", self.error)
         elif mode == "clean":
             self.stack.setCurrentWidget(self.status)
             kept = (self.summary or {}).get("kept_files") or 0
@@ -356,14 +362,16 @@ class TestTab(TabBase):
             return "untouched", "Nothing to check.", "There are no test files in this folder."
         if verdict == "stopped":
             return "untouched", "Stopped.", "The test files are left in place."
-        return "bad", "The test did not finish.", f"The engine ended without a result (exit {code})."
+        return "untouched", "The test did not finish.", f"The engine ended without a result (exit {code})."
 
     def _pace(self):
         """" Writing 410 MiB/s, reading 520 MiB/s; 12 min in all." from the engine's own averages; "" when none
         came. A fake-capacity stick or a worn drive often shows itself by being slow."""
         speeds = getattr(self, "speeds", {})
         phases = (("verify", "reading"),) if self.mode == "verify" else (("write", "writing"), ("verify", "reading"))
-        parts = [f"{what} {speeds[phase]:.0f} MiB/s" for phase, what in phases if speeds.get(phase)]   # a check wrote nothing
+        # a check wrote nothing; below 10 MiB/s one decimal, so a crawling drive never reads "0 MiB/s"
+        parts = [f"{what} {speeds[phase]:.{1 if speeds[phase] < 10 else 0}f} MiB/s" for phase, what in phases
+                 if speeds.get(phase) is not None]
         if not parts:
             return ""
         took = time.monotonic() - self.began
