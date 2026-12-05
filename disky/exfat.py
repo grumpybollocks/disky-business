@@ -35,8 +35,14 @@ class Volume:
             raise ExfatError("This is not an exFAT volume.")
         fat_off, fat_len, heap_off, self.count, self.root = struct.unpack_from("<5I", boot, 80)
         sector_shift, cluster_shift = boot[108], boot[109]
+        volume_sectors = struct.unpack_from("<Q", boot, 72)[0]
         if not (9 <= sector_shift <= 12 and sector_shift + cluster_shift <= 25 and self.count > 0):
             raise ExfatError("The exFAT boot sector holds impossible sizes.")
+        # The clusters must fit in the volume and the table must lie before them: a damaged boot sector could
+        # otherwise ask for up to 16 GiB of allocation table in one read (as admin, through the helper).
+        if (heap_off > volume_sectors or fat_off + fat_len > heap_off
+                or self.count > (volume_sectors - heap_off) >> cluster_shift):
+            raise ExfatError("The exFAT boot sector holds sizes that do not fit the volume.")
         self.sector = 1 << sector_shift
         self.cluster = self.sector << cluster_shift
         self.heap = heap_off * self.sector

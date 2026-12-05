@@ -89,6 +89,25 @@ class Engine(unittest.TestCase):
         self.assertEqual(summary["sectors"]["bad"], (4 * MIB - bad) // 512)      # only the rest of block 3
         self.assertEqual(summary["bytes_read"], 16 * MIB - (4 * MIB - bad))
 
+    def test_12_a_damaged_exfat_boot_sector_cannot_ask_for_gigabytes(self):
+        # reported by a second audit: count and table length are taken from the boot sector as they are
+        import struct
+        from disky import exfat
+        boot = bytearray(512)
+        boot[3:11] = b"EXFAT   "
+        struct.pack_into("<QQ", boot, 64, 0, 2048)                      # the volume: 1 MiB
+        struct.pack_into("<5I", boot, 80, 128, 0xFFFFFFF0, 1024, 0xFFFFFFF0, 4)
+        boot[108], boot[109] = 9, 3
+        asked = []
+
+        class Image(io.BytesIO):
+            def read(self, n=-1):
+                asked.append(n)
+                return super().read(n)
+        with self.assertRaises(exfat.ExfatError):
+            exfat.Volume(Image(bytes(boot) + bytes(1 << 20)))
+        self.assertLessEqual(max(asked), 512)                           # refused before reading the table
+
     def test_4_verify_alone_notices_the_end_is_missing_when_told_how_much_was_written(self):
         with Folder() as d:
             events(["write", d, "--size", "16M", "--keep-free", "0"])
