@@ -4,6 +4,7 @@ import argparse
 import errno
 import io
 import os
+import shutil
 import sys
 import threading
 import time
@@ -66,6 +67,33 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(warned), engine.NAMED_READ_ERRORS + 1)
         self.assertIn("40 blocks", warned[-1])
         self.assertEqual(sum(1 for e in out if e["event"] == "blocks" and e["state"] == "bad"), 40)   # map: all
+
+    def test_item3_a_long_unreadable_zone_is_skipped_then_filled_in_and_nothing_goes_unchecked(self):
+        def zone(fd, n):                             # blocks 64 to 191 cannot be read
+            try:
+                name = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError:
+                name = ""
+            at = os.lseek(fd, 0, os.SEEK_CUR)
+            if name.endswith(".h2w") and at < 192 * MIB and 64 * MIB < at + n:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            return _real_read(fd, n)
+        with Folder() as d:
+            events(["write", d, "--size", "256M", "--keep-free", "0"])
+            with mock.patch.object(engine.os, "read", zone):
+                code, out = events(["verify", d])
+        summary = next(e for e in out if e["event"] == "summary")
+        # the same answer as reading every block in order: all 128 unreadable blocks, nothing missing
+        self.assertEqual((code, summary["verdict"], summary["sectors"]["bad"]), (1, "bad", 128 * 2048))
+        self.assertEqual((summary["bytes_read"], summary["missing_bytes"], summary["first_bad_offset"]),
+                         (128 * MIB, 0, 64 * MIB))
+        blocks = [e for e in out if e["event"] == "blocks"]
+        bad = sorted(e["first"] for e in blocks if e["state"] == "bad")
+        self.assertEqual(bad, list(range(64, 192)))  # each unreadable block once, none left out
+        after_zone = next(i for i, e in enumerate(blocks) if e["state"] == "good" and e["first"] >= 192)
+        last_bad = max(i for i, e in enumerate(blocks) if e["state"] == "bad")
+        self.assertLess(after_zone, last_bad)        # the first pass went past the zone; the second filled it in
+        self.assertTrue(any(e.get("code") == "skipped_back" for e in out))
 
     def test_1_after_a_short_read_the_bad_mark_stays_in_its_own_block(self):
         bad = 3 * MIB + 512
@@ -160,6 +188,20 @@ class Engine(unittest.TestCase):
             code, out = events(["verify", d])
         summary = next(e for e in out if e["event"] == "summary")
         self.assertEqual(summary["missing_bytes"], 0)            # no false "Drive is bad" from an old record
+        # Review finding: an OLDER complete test copied in with its times kept (cp -p) after the files were deleted
+        # by hand must not borrow the record either.
+        with Folder() as d, Folder() as elsewhere:
+            events(["write", elsewhere, "--size", "4M", "--keep-free", "0"])
+            older = os.path.join(elsewhere, "1.h2w")
+            st = os.stat(older)
+            os.utime(older, ns=(st.st_atime_ns, st.st_mtime_ns - 3600 * 10 ** 9))      # made an hour earlier
+            events(["write", d, "--size", "16M", "--keep-free", "0"])
+            os.unlink(os.path.join(d, "1.h2w"))
+            shutil.copy2(older, os.path.join(d, "1.h2w"))     # times kept
+            self.assertIsNone(engine.recorded_bytes(d))
+            code, out = events(["verify", d])
+        summary = next(e for e in out if e["event"] == "summary")
+        self.assertEqual((summary["verdict"] in ("good", "not_verified"), summary["missing_bytes"]), (True, 0))
 
     def test_item1_the_record_is_ours_alone_and_delete_takes_it(self):
         with Folder() as d:
