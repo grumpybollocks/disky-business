@@ -108,7 +108,7 @@ class SurfaceTab(TabBase):
     def update_buttons(self):
         running = self.mode is not None
         d = self.panel.current_drive()
-        self.go.setText("Stop" if running else "Start surface scan")
+        self.go.setText("Stop scan" if running else "Start surface scan")
         self.go.setEnabled(running or not self.refusal(d))
         self.progress.setVisible(running)
         self.status.setVisible(not running)

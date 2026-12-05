@@ -104,7 +104,7 @@ class Tab(unittest.TestCase):
         self.pick(tab)
         tab.go.click()
         self.wait(lambda: tab.model.counts()["good"] > 3)
-        self.assertEqual((tab.go.text(), tab.go.isEnabled()), ("Stop", True))
+        self.assertEqual((tab.go.text(), tab.go.isEnabled()), ("Stop scan", True))
         self.assertFalse(tab.progress.isHidden())
         tab.go.click()
         self.wait(lambda: tab.mode is None)

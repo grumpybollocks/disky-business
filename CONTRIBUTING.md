@@ -40,7 +40,6 @@ scheme or an engine command is one entry ([docs/BRICKS.md](docs/BRICKS.md)).
 - The surface scan judges 1 MiB blocks: it does not name the single sector that failed. Drives with an NTFS
   partition are not scanned.
 - The Speed tab shows how far it is (measurement 1 of 4, a bar), but no time left.
-- Button names differ a little between tabs (Start test, Start, Scan; Read again, Refresh).
 - Starting a test where test files already exist shows a red "Could not run", which reads like a bad drive.
 - Defragmenting exFAT and NTFS is not offered: no tool for Linux can be trusted with it.
 

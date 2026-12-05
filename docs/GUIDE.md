@@ -100,7 +100,7 @@ to the free space and proves the drive stores data; the surface scan only reads,
 
 ## Defrag
 
-**Scan** shows how fragmented the files are, lists the worst, and draws where they lie: files in one piece and
+**Start scan** shows how fragmented the files are, lists the worst, and draws where they lie: files in one piece and
 files in pieces, the rest free. A square shows a file if any part of one lies in it. On btrfs the map is in
 btrfs's own address space, not the order on the disk (the caption says so). Scanning a folder draws only its
 files. On the drive your system runs from, the scan covers your home folder. Files and folders that could not

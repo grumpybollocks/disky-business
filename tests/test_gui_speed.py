@@ -81,7 +81,7 @@ class SpeedTabTests(unittest.TestCase):
         tab.set_folder("/a/folder")
         tab.go.click()
         self.wait(lambda: len(tab.graph.samples["seq_write"]) > 2)
-        self.assertEqual(tab.go.text(), "Stop")
+        self.assertEqual(tab.go.text(), "Stop speed test")
         self.assertTrue(tests.others_locked(self.win, tab))         # no second job on another tab meanwhile
         tab.go.click()
         self.wait(lambda: tab.mode is None, 3.0)

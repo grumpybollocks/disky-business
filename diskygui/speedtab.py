@@ -249,7 +249,7 @@ class SpeedTab(TabBase):
         self.update_buttons()
 
     def update_buttons(self):
-        self.go.setText("Stop" if self.mode else "Start speed test")
+        self.go.setText("Stop speed test" if self.mode else "Start speed test")
         self.go.setEnabled(bool(self.folder))
         self.progress.setVisible(bool(self.mode))
         self.status.setVisible(not self.mode)
