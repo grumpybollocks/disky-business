@@ -206,7 +206,7 @@ class SpeedTab(TabBase):
         caption = QLabel("Speed along the file, for the two runs in one go")
         caption.setObjectName("heading")
 
-        self.status = QLabel("Pick a drive, then press Start.")
+        self.status = QLabel("Pick a drive, then press Start speed test.")
         self.status.setWordWrap(True)                   # a long reason must never force the window wide
         self.status.setObjectName("status")
         self.go = QPushButton("Start speed test")
@@ -249,7 +249,7 @@ class SpeedTab(TabBase):
         self.update_buttons()
 
     def update_buttons(self):
-        self.go.setText("Stop" if self.mode else "Start speed test")
+        self.go.setText("Stop speed test" if self.mode else "Start speed test")
         self.go.setEnabled(bool(self.folder))
         self.progress.setVisible(bool(self.mode))
         self.status.setVisible(not self.mode)

@@ -5,9 +5,9 @@ Squares are kept in an off-screen picture; only squares whose state changed are 
 blit. Room for later layers: square_at() and blocks_of() already answer "what is under the mouse".
 """
 import numpy as np
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QToolTip, QWidget
 
 from .blockstyles import STYLES
 from .mapmodel import NAMES
@@ -123,3 +123,53 @@ class BlockMap(QWidget):
     def blocks_of(self, i):
         """(first block, count) that square i stands for."""
         return int(self._bounds[i]), max(1, int(self._bounds[i + 1] - self._bounds[i]))
+
+    # -- what is under the mouse -------------------------------------------------------------------------------
+    words = {}                  # state name -> the tab's own legend word; a tab sets it
+    where = True                # False where a block is not a fixed 1 MiB of the drive (the Defrag map)
+
+    def describe(self, i):
+        """The hover text for square i: where it lies (when known) and what its blocks are, in the legend's words:
+        "At 2 048 MiB – 2 112 MiB: bad 3, good 61"."""
+        first, count = self.blocks_of(i)
+        part = self.model.states[first:first + count]
+        tally = np.bincount(part, minlength=len(NAMES)) if len(part) else np.zeros(len(NAMES), np.int64)
+        # worst first, the way the map itself shows a square; the word first, so a legend label like
+        # "File in pieces" needs no plural: "file in pieces 9"
+        found = [f"{self.words.get(NAMES[k], NAMES[k]).lower()} {int(tally[k])}" for k in (5, 4, 3, 2, 1, 0)
+                 if tally[k]]
+        what = ", ".join(found) or self.words.get("untouched", "not touched").lower()
+        if not self.where:
+            return f"{count} block{'s' if count != 1 else ''}: {what}"
+        return f"At {place(first * self.model.block_bytes, (first + count) * self.model.block_bytes)}: {what}"
+
+    def event(self, e):
+        if e.type() == QEvent.ToolTip:
+            i = self.square_at(e.pos().x(), e.pos().y())
+            if i is None:
+                QToolTip.hideText()
+                e.ignore()
+            else:
+                QToolTip.showText(e.globalPos(), self.describe(i), self)
+            return True
+        return super().event(e)
+
+
+def place(a, b):
+    """A stretch of the drive from byte a to byte b, as the hover text and the reports name it."""
+    if b - a >= (1 << 30) // 10:                        # wide enough that one decimal of GiB tells the ends apart
+        return f"{a / (1 << 30):.1f} GiB – {b / (1 << 30):.1f} GiB"
+    return f"{a >> 20:,} MiB – {b >> 20:,} MiB".replace(",", " ")  # else exact MiB (the blocks are whole MiB)
+
+
+REPORT_PLACES = 200             # a dying drive can have thousands of damaged stretches: the report names this many
+
+
+def places(model, codes, words):
+    """Report lines for every stretch of blocks in `codes`, in the tab's words: '  2 048 MiB – 2 051 MiB: bad'."""
+    found = model.runs(codes)
+    out = [f"  {place(a * model.block_bytes, (a + n) * model.block_bytes)}: "
+           f"{words.get(NAMES[code], NAMES[code]).lower()}" for a, n, code in found[:REPORT_PLACES]]
+    if len(found) > REPORT_PLACES:
+        out.append(f"  and {len(found) - REPORT_PLACES} more")
+    return out or ["  none"]

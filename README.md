@@ -29,8 +29,9 @@ Six looks: Neon night (the one you start with), Modern light, Modern dark, Windo
 
 ## Safe by design
 
-- Never overwrites or deletes your files. It writes only its own test files, never into a folder that already
-  has some, and removes only files that really hold its test data, after asking.
+- Never overwrites or deletes your files. It writes only its own test files (and one small note beside them,
+  `disky-test.json`, saying how much it wrote), never into a folder that already has some, and removes only files
+  that really hold its test data, after asking.
 - Leaves free space on the drive your system runs from, and checks it again while writing.
 - Never reads Windows (NTFS) drives, which Linux may change just by reading them.
 - The admin password is asked once per session, not once per job. A small helper then stays until you close

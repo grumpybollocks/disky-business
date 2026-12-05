@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fill a folder with test files and read them back. Events: docs/CONTRACT.md."""
 import errno
+import json
 import os
 import queue
 import re
@@ -19,6 +20,8 @@ CHUNK = 8 * BLOCK        # bytes made, written or read in one go
 SYNC_EVERY = 64 * BLOCK  # flush this often so the speed shown is the drive's
 READ_PROOF_PCT = 99.0    # below this the read-back did not come from the drive
 NAMED_READ_ERRORS = 5    # unreadable blocks named one by one in warnings; the rest in one total at the end
+SKIP_FIRST_PART = 32768  # first skip after an unreadable block: this part of the data (GNU ddrescue's default)
+SKIP_MOST_PART = 100     # largest skip: this part of the data, 1 % (ddrescue's default)
 _NAME = re.compile(r"^([1-9]\d*)\.h2w$")   # 1.h2w, 2.h2w ... never 0001.h2w
 
 
@@ -65,6 +68,100 @@ def is_test_data(path):
     if not whole:
         return False
     return bool((pattern.classify(head[:whole], 0) != pattern.BAD).any())
+
+
+# The test's own record of how much it wrote, so a later check (after re-plugging, after restarting the app, from the
+# command line) can tell a lost end of the test data. f3 ignores it (f3 10.0, src/libfile.c: is_my_file() accepts
+# only digits + ".h2w"), and Delete test files removes it.
+RECORD = "disky-test.json"
+RECORD_BYTES = 512              # fixed size: made before writing and overwritten in place, so a full drive takes it
+MTIME_SLACK_NS = 2 * 10 ** 9    # FAT keeps file times in 2-second steps
+
+
+def _record_bytes(written, started):
+    return json.dumps({"disky_test_record": 1, "written_bytes": written, "started_ns": started}).ljust(
+        RECORD_BYTES).encode()
+
+
+def _read_record(path):
+    """The record as a dict, or None when there is none or the file of that name is not ours."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            rec = json.loads(os.read(fd, RECORD_BYTES + 1))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and rec.get("disky_test_record") == 1 else None
+
+
+def _start_record(folder):
+    """Make the record before writing, while there is space; it says "not known" until the end. (path, when the
+    test started), or None when it cannot be made or a file of that name that is not ours is there (never touched)."""
+    path = os.path.join(folder, RECORD)
+    if os.path.lexists(path) and _read_record(path) is None:
+        return None
+    started = time.time_ns()
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+        try:
+            os.write(fd, _record_bytes(None, started))
+            os.fdatasync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    return path, started
+
+
+def _finish_record(record, written):
+    """Put the real amount in the record, in place. On a full copy-on-write drive (btrfs) even that can fail: the
+    record then keeps saying "not known", which costs the check nothing but the end-of-data comparison."""
+    if record is None:
+        return
+    path, started = record
+    if not written:                         # nothing was written: nothing is left behind either
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_NOFOLLOW)
+        try:
+            os.pwrite(fd, _record_bytes(written, started), 0)
+            os.fdatasync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def recorded_bytes(folder):
+    """How much the test wrote, from its record; None when there is no usable record or it does not belong to the
+    test files there now.
+
+    Every file of the record's test was written while that test ran: after it started (the time in the record)
+    and before the record was finished (the record's own time). A test file outside that window belongs to
+    another test: made later by another program, or an older test copied in with its times kept. Then the record
+    is not used. Lost data does not move a file's time, so a lost end is still noticed. FAT keeps times in 2-second
+    steps: hence the slack. FAT keeps local time, so on a computer set to another time zone the record is not used
+    (never a wrong answer, only "not known"). Inode numbers are not used: FAT and exFAT make them up at every mount."""
+    path = os.path.join(folder, RECORD)
+    rec = _read_record(path)
+    if rec is None or type(rec.get("written_bytes")) is not int or type(rec.get("started_ns")) is not int:
+        return None
+    try:
+        made = os.lstat(path).st_mtime_ns
+        times = [os.lstat(p).st_mtime_ns for _, p in test_files(folder)]
+    except OSError:
+        return None
+    if not times or max(times) > made + MTIME_SLACK_NS or min(times) < rec["started_ns"] - MTIME_SLACK_NS:
+        return None
+    return rec["written_bytes"]
 
 
 def _free(folder):
@@ -135,6 +232,7 @@ def write(folder, emit, size=None, reserve=0, file_bytes=GIB, stop=None):
     stop = stop or threading.Event()
     if test_files(folder):
         raise ExistingFiles(folder)
+    record = _start_record(folder)          # before the drive fills up
     vfs = os.statvfs(folder)
     free = vfs.f_bavail * vfs.f_frsize
     target = None
@@ -232,12 +330,16 @@ def write(folder, emit, size=None, reserve=0, file_bytes=GIB, stop=None):
         total += in_file
         number += 1
     prog.add(0, force=True)
+    _finish_record(record, total)           # after the last data was flushed; also after Stop
     return total
 
 
 def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, stop=None):
-    """Read every test file back and check it. Returns the summary event."""
+    """Read every test file back and check it. Returns the summary event. Without `expect_bytes`, the test's own
+    record (disky-test.json) says how much was written, when it has one that fits the files."""
     stop = stop or threading.Event()
+    if expect_bytes is None:
+        expect_bytes = recorded_bytes(folder)
     files = test_files(folder)
     total = sum(os.path.getsize(p) for _, p in files)
     emit({"event": "phase", "phase": "verify", "total_bytes": total, "free_bytes": None})
@@ -253,6 +355,107 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
         first_bad = gone * file_bytes if first_bad is None else min(first_bad, gone * file_bytes)
         emit({"event": "warning", "code": "missing_file", "message": f"{gone + 1}.h2w is missing"})
     counter_start = _read_bytes_counter()
+    # Skipping past unreadable stretches, as GNU ddrescue does (manual 1.30, option --skip-size): the first skip is
+    # 1/32768 of the data (at least 64 KiB; here at least one block), doubled after every unreadable block, back to
+    # the first size after good data, at most 1 % of the data; it starts at the end of the block that failed. Every
+    # skipped stretch is read in a second pass, block by block, so no byte goes unchecked: the first pass maps the
+    # whole drive quickly, the second fills in what was skipped.
+    first_skip = -(-max(64 << 10, total // SKIP_FIRST_PART) // BLOCK) * BLOCK
+    most_skip = max(first_skip, (total // SKIP_MOST_PART) // BLOCK * BLOCK)
+    skip = {"size": first_skip}
+    skipped = []                                    # (path, base, from, to) to read in the second pass
+
+    def low(at):
+        """Note damage at `at`: the summary names the lowest place, whatever order it was found in."""
+        nonlocal first_bad
+        first_bad = at if first_bad is None else min(first_bad, at)
+
+    def check(fd, path, base, pos, end, skipping):
+        """Read and judge the file from pos to end (None: to its end). With `skipping`, jump past unreadable
+        stretches and note them for the second pass. Returns where it stopped."""
+        nonlocal missing, read_total, unreadable, unread_blocks
+        slow_until = 0
+        while not stop.is_set() and (end is None or pos < end):
+            # re-reading after an error: up to the next block edge, so a mark never spills into a neighbour
+            want = BLOCK - pos % BLOCK if pos < slow_until else CHUNK
+            if end is not None:
+                want = min(want, end - pos)
+            try:
+                buf = os.read(fd, want)
+                while len(buf) % pattern.SECTOR:     # short read: finish the sector
+                    more = os.read(fd, pattern.SECTOR - len(buf) % pattern.SECTOR)
+                    if not more:
+                        break
+                    buf += more
+            except OSError as e:
+                if e.errno != errno.EIO:
+                    raise
+                if pos >= slow_until:           # read this stretch again block by block: only blocks that fail count
+                    slow_until = pos + CHUNK
+                    os.lseek(fd, pos, os.SEEK_SET)
+                    continue
+                size = os.fstat(fd).st_size
+                n = min(BLOCK - pos % BLOCK, size - pos)
+                if n <= 0:
+                    break
+                sectors = -(-n // pattern.SECTOR)
+                counts[2] += sectors
+                low(base + pos)
+                _blocks(emit, "verify", (base + pos) // BLOCK, 1, "bad",
+                        {"good": 0, "changed": 0, "bad": sectors, "overwritten": 0}, base + pos)
+                unread_blocks += 1
+                if unread_blocks <= NAMED_READ_ERRORS:     # a dying drive can have thousands: the map shows all
+                    emit({"event": "warning", "code": "read_error",
+                          "message": f"The drive could not read the block at {(base + pos) // BLOCK} MiB "
+                                     "(input/output error). It counts as bad; the check goes on."})
+                pos += n
+                unreadable += n
+                prog.add(n)
+                if skipping:                    # jump on from the end of the failed block; come back later
+                    jump = min(skip["size"], size - pos)
+                    if jump > 0:
+                        skipped.append((path, base, pos, pos + jump))
+                        pos += jump
+                    skip["size"] = min(2 * skip["size"], most_skip)
+                os.lseek(fd, pos, os.SEEK_SET)
+                continue
+            if not buf:
+                break
+            skip["size"] = first_skip           # good data: the next skip starts small again
+            whole = len(buf) - len(buf) % pattern.SECTOR
+            states = pattern.classify(buf[:whole], base + pos)
+            run_first, run_len = None, 0
+            per_block = BLOCK // pattern.SECTOR
+            for b in range(0, len(states), per_block):
+                part = states[b:b + per_block]
+                index = (base + pos + b * pattern.SECTOR) // BLOCK
+                if not part.any():
+                    counts[0] += len(part)
+                    if run_first is None:
+                        run_first = index
+                    run_len += 1
+                    continue
+                if run_first is not None:
+                    _blocks(emit, "verify", run_first, run_len, "good")
+                    run_first, run_len = None, 0
+                tally = np.bincount(part, minlength=4)
+                for s in range(4):
+                    counts[s] += int(tally[s])
+                bad_at = base + pos + (b + int(np.nonzero(part)[0][0])) * pattern.SECTOR
+                low(bad_at)
+                worst = "bad" if tally[2] else ("overwritten" if tally[3] else "changed")
+                _blocks(emit, "verify", index, 1, worst,
+                        {n: int(tally[i]) for i, n in enumerate(pattern.STATE_NAMES)}, bad_at)
+            if run_first is not None:
+                _blocks(emit, "verify", run_first, run_len, "good")
+            if len(buf) != whole:                # a torn sector at the end of a file
+                missing += len(buf) - whole
+                low(base + pos + whole)
+            pos += len(buf)
+            read_total += len(buf)
+            prog.add(len(buf))
+        return pos
+
     for idx, (number, path) in enumerate(files):
         if stop.is_set():
             break
@@ -264,86 +467,27 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
                 os.fdatasync(fd)
                 os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
             os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_SEQUENTIAL)
-            pos = slow_until = 0
-            while not stop.is_set():
-                try:
-                    # re-reading after an error: up to the next block edge, so a mark never spills into a neighbour
-                    buf = os.read(fd, BLOCK - pos % BLOCK if pos < slow_until else CHUNK)
-                    while len(buf) % pattern.SECTOR:     # short read: finish the sector
-                        more = os.read(fd, pattern.SECTOR - len(buf) % pattern.SECTOR)
-                        if not more:
-                            break
-                        buf += more
-                except OSError as e:
-                    if e.errno != errno.EIO:
-                        raise
-                    if pos >= slow_until:           # read this stretch again block by block: only blocks that fail count
-                        slow_until = pos + CHUNK
-                        os.lseek(fd, pos, os.SEEK_SET)
-                        continue
-                    n = min(BLOCK - pos % BLOCK, os.fstat(fd).st_size - pos)
-                    if n <= 0:
-                        break
-                    sectors = -(-n // pattern.SECTOR)
-                    counts[2] += sectors
-                    if first_bad is None:
-                        first_bad = base + pos
-                    _blocks(emit, "verify", (base + pos) // BLOCK, 1, "bad",
-                            {"good": 0, "changed": 0, "bad": sectors, "overwritten": 0}, base + pos)
-                    unread_blocks += 1
-                    if unread_blocks <= NAMED_READ_ERRORS:     # a dying drive can have thousands: the map shows all
-                        emit({"event": "warning", "code": "read_error",
-                              "message": f"The drive could not read the block at {(base + pos) // BLOCK} MiB "
-                                         "(input/output error). It counts as bad; the check goes on."})
-                    pos += n
-                    unreadable += n
-                    prog.add(n)
-                    os.lseek(fd, pos, os.SEEK_SET)
-                    continue
-                if not buf:
-                    break
-                whole = len(buf) - len(buf) % pattern.SECTOR
-                states = pattern.classify(buf[:whole], base + pos)
-                run_first, run_len = None, 0
-                per_block = BLOCK // pattern.SECTOR
-                for b in range(0, len(states), per_block):
-                    part = states[b:b + per_block]
-                    index = (base + pos + b * pattern.SECTOR) // BLOCK
-                    if not part.any():
-                        counts[0] += len(part)
-                        if run_first is None:
-                            run_first = index
-                        run_len += 1
-                        continue
-                    if run_first is not None:
-                        _blocks(emit, "verify", run_first, run_len, "good")
-                        run_first, run_len = None, 0
-                    tally = np.bincount(part, minlength=4)
-                    for s in range(4):
-                        counts[s] += int(tally[s])
-                    bad_at = base + pos + (b + int(np.nonzero(part)[0][0])) * pattern.SECTOR
-                    if first_bad is None:
-                        first_bad = bad_at
-                    worst = "bad" if tally[2] else ("overwritten" if tally[3] else "changed")
-                    _blocks(emit, "verify", index, 1, worst,
-                            {n: int(tally[i]) for i, n in enumerate(pattern.STATE_NAMES)}, bad_at)
-                if run_first is not None:
-                    _blocks(emit, "verify", run_first, run_len, "good")
-                if len(buf) != whole:                # a torn sector at the end of a file
-                    missing += len(buf) - whole
-                    if first_bad is None:
-                        first_bad = base + pos + whole
-                pos += len(buf)
-                read_total += len(buf)
-                prog.add(len(buf))
+            pos = check(fd, path, base, 0, None, skipping=True)
             if not stop.is_set() and idx < len(files) - 1 and pos < file_bytes:
                 # Every file but the last must be full; a short one lost data.
                 gap = file_bytes - pos
                 missing += gap
-                if first_bad is None:
-                    first_bad = base + pos
+                low(base + pos)
                 emit({"event": "warning", "code": "short_file",
                       "message": f"{os.path.basename(path)} is {gap} bytes short"})
+        finally:
+            os.close(fd)
+    if skipped and not stop.is_set():
+        emit({"event": "warning", "code": "skipped_back",
+              "message": f"Going back over the {len(skipped)} stretch{'es' if len(skipped) != 1 else ''} skipped "
+                         f"after unreadable blocks ({sum(b - a for _, _, a, b in skipped) // BLOCK} MiB)."})
+    for path, base, start, stop_at in skipped:   # the second pass: block by block, no skipping
+        if stop.is_set():
+            break
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.lseek(fd, start, os.SEEK_SET)
+            check(fd, path, base, start, stop_at, skipping=False)
         finally:
             os.close(fd)
     prog.add(0, force=True)

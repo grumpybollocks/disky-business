@@ -4,9 +4,10 @@
 Each tab is its own widget added in MainWindow.TABS; a tab appears only when its piece works.
 """
 import os
+import time
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from disky import advice, tips
@@ -14,15 +15,15 @@ from disky import advice, tips
 from . import drives as drives_mod
 from .chrome import font as theme_font, stylesheet
 from .drivepanel import LOOKING
-from .mapmodel import MapModel
-from .mapwidget import BlockMap
+from .mapmodel import BAD, CHANGED, OVERWRITTEN, MapModel
+from .mapwidget import BlockMap, places
 from .adminsession import AdminSession
 from .maintenancetab import MaintenanceTab
 from .defragtab import DefragTab
 from .smarttab import SmartTab
 from .speedtab import SpeedTab
 from .surfacetab import SurfaceTab, time_left as time_text
-from .tabbase import TabBase
+from .tabbase import TabBase, VerdictCard
 from .icons import dress
 from .theme import DEFAULT_THEME, THEMES, default_theme
 
@@ -98,34 +99,22 @@ class TestTab(TabBase):
         self.model = MapModel()
         self.map_of = ""                                # the folder the map was drawn for
         self.summary = None
-        self.written = {}                               # folder -> bytes the last test there wrote
         self.verdict_state = None
         self.drive_list, self.health, self.refresh = self.panel.drive_list, self.panel.health, self.panel.refresh
         self.folder_box, self.choose = self.panel.folder_box, self.panel.choose
 
         self.map = BlockMap(self.model, theme)
+        self.map.words = dict(LEGEND)                   # hover: "At 2.3 GiB – 2.4 GiB: bad 4, good 60"
         frame = self.framed(self.map)
         legend = self.legend(LEGEND)
         self.paint_legend(theme.states)
 
-        self.status = QLabel("Pick a drive, then press Start.")
+        self.status = QLabel("Pick a drive, then press Start test.")
         self.status.setWordWrap(True)                   # a long reason must never force the window wide
         self.status.setObjectName("status")
-        self.verdict = QFrame()
-        self.verdict.setObjectName("verdict")
-        self.verdict_mark = QLabel()
-        self.verdict_mark.setFixedSize(34, 34)
-        self.verdict_title = QLabel()
-        self.verdict_title.setWordWrap(True)
-        self.verdict_title.setObjectName("verdict_title")
-        self.verdict_detail = QLabel()
-        self.verdict_detail.setWordWrap(True)
-        words = QVBoxLayout()
-        words.addWidget(self.verdict_title)
-        words.addWidget(self.verdict_detail)
-        vrow = QHBoxLayout(self.verdict)
-        vrow.addWidget(self.verdict_mark)
-        vrow.addLayout(words, 1)
+        self.verdict = VerdictCard()
+        self.verdict_mark, self.verdict_title, self.verdict_detail = self.verdict.mark, self.verdict.title, \
+            self.verdict.detail
         self.stack = QStackedWidget()
         self.plan = QLabel("")                          # what Start will do, in plain words, before it is pressed
         self.plan.setWordWrap(True)
@@ -135,7 +124,10 @@ class TestTab(TabBase):
         self.stack.addWidget(self.plan)
         self.progress = self.progress_line()                  # a running test: bar, speed, time left
         self.stack.addWidget(self.progress)
-        self.stack.setFixedHeight(84)
+        # At least 84 px, taller when the text needs it: a fixed 84 cut a three-line verdict off in the looks
+        # with larger letters (seen on the picture sheet, 2026-12-05). A stack is as tall as its tallest page,
+        # so it does not jump between pages.
+        self.stack.setMinimumHeight(84)
 
         self.plan_of = test_plan                        # replaced in tests
         self.go = QPushButton("Start test")
@@ -152,9 +144,14 @@ class TestTab(TabBase):
                               "in again, and give a verdict")
         self.check.clicked.connect(self.check_existing)
         buttons = QVBoxLayout()
+        self.save = QPushButton("Save report...")
+        self.save.setToolTip("Save the result as a text file: the drive, the verdict, the numbers and every "
+                             "damaged place. The serial number is not included")
+        self.save.clicked.connect(self.save_test_report)
         buttons.addWidget(self.go)
         buttons.addWidget(self.check)
         buttons.addWidget(self.remove)
+        buttons.addWidget(self.save)
         bottom = QHBoxLayout()
         bottom.addWidget(self.stack, 1)
         bottom.addLayout(buttons)
@@ -174,7 +171,7 @@ class TestTab(TabBase):
         self.map.set_look(theme)
         self.paint_legend(theme.states)
         if self.verdict_state:
-            self.verdict_mark.setStyleSheet(f"background: {theme.states[self.verdict_state]};")
+            self.verdict.paint(theme.states[self.verdict_state], theme)
 
     # -- actions -------------------------------------------------------------------------------------------
     def on_folder(self, _folder, hint):
@@ -182,6 +179,7 @@ class TestTab(TabBase):
             self.map_of = _folder                       # the map belongs to the drive it was drawn for
             self.model.reset()
             self.model.version += 1
+            self.summary = None                         # and so does the result: no report of it for another drive
         if self.mode is None and _folder:
             self.plan.setText(LOOKING)                  # the drive may be slow: it answers off this thread
             self.stack.setCurrentWidget(self.plan)
@@ -199,7 +197,6 @@ class TestTab(TabBase):
             text, old = result if isinstance(result, tuple) else (None, False)
             self.plan.setText(text if isinstance(text, str) else "Press \"Start test\" to test this drive.")
             self.old_files = bool(old)                  # test files from before: check or delete them first
-            self.forget_written(folder)
             self.update_buttons()
 
     def update_buttons(self):
@@ -211,6 +208,7 @@ class TestTab(TabBase):
         self.go.setToolTip(OLD_FILES_TIP if self.mode is None and getattr(self, "old_files", False) else START_TIP)
         self.remove.setEnabled(bool(self.folder) and not busy)
         self.check.setEnabled(bool(self.folder) and not busy)
+        self.save.setEnabled(not busy and (self.summary or {}).get("event") == "summary")   # a verdict to save
         self.panel.set_busy(busy)
 
     def start_or_stop(self):
@@ -223,10 +221,7 @@ class TestTab(TabBase):
 
     def check_existing(self):
         if self.mode is None and self.folder:
-            # How much the test wrote here, so a check after re-plugging notices a lost end of the data too.
-            # shortcut: kept only while the window is open; a check after restarting the app cannot notice it.
-            n = self.written.get(self.folder)
-            self._begin("verify", *(("--expect-bytes", str(n)) if n else ()))
+            self._begin("verify")       # the engine reads how much was written from the test's record
 
     def remove_files(self):
         if self.mode is None and self.folder and self.confirm(
@@ -234,7 +229,9 @@ class TestTab(TabBase):
             self._begin("clean", "--yes")
 
     def _begin(self, mode, *extra):
-        self.summary, self.error = None, None
+        self.summary, self.error, self.error_code = None, None, None
+        self.speeds, self.began = {}, time.monotonic()  # average MiB/s per phase, as the engine last said it
+        self.tested = (self.panel.current_drive(), self.folder)     # what a report of this run names
         self.phase = ""
         self.removed = 0
         self.stack.setCurrentWidget(self.status)
@@ -260,6 +257,8 @@ class TestTab(TabBase):
                 self.progress.show_progress(self.phase + "...", 0 if ev.get("total_bytes") else None)
                 self.stack.setCurrentWidget(self.progress)
         elif kind == "progress" and self.mode in RUNS:
+            if isinstance(ev.get("avg_mib_per_s"), (int, float)):
+                self.speeds[ev.get("phase")] = ev["avg_mib_per_s"]
             parts = [self.phase or "Working"]
             if ev.get("total_bytes"):
                 parts[0] += f" {min(100, 100 * ev['done_bytes'] // ev['total_bytes'])} %"
@@ -275,6 +274,7 @@ class TestTab(TabBase):
             self.tip(ev.get("message", ""))
         elif kind == "error":
             self.error = ev.get("message") or "The engine reported an error."
+            self.error_code = ev.get("code")
             if ev.get("code") == "existing_files":
                 self.error = ("This drive already holds Disky test files. Press \"Check test files again\" to "
                               "read them back, or \"Delete test files\" first.")
@@ -285,10 +285,15 @@ class TestTab(TabBase):
 
     def on_finished(self, code, crash):
         mode = self.mode
+        # Red is for the drive. A refusal or an engine crash says nothing about the drive: grey (a known limit was
+        # "a red Could not run reads like a bad drive"). Only the drive failing to answer stays red.
         if crash:
-            self._verdict("bad", "The test did not finish.", crash)
+            self._verdict("untouched", "The test did not finish.", crash)
+        elif self.error and getattr(self, "error_code", None) == "io_error":
+            self._verdict("bad", "The drive stopped answering.", self.error + " Try another port and another "
+                          "cable, then test again; if it happens again, the drive is failing.")
         elif self.error:
-            self._verdict("bad", "Could not run.", self.error)
+            self._verdict("untouched", "Could not run.", self.error)
         elif mode == "clean":
             self.stack.setCurrentWidget(self.status)
             kept = (self.summary or {}).get("kept_files") or 0
@@ -303,10 +308,6 @@ class TestTab(TabBase):
                          "so it may not be ours. Delete by hand if you are sure.")
             self.status.setText(text)
         else:
-            s = self.summary or {}
-            if mode == "test" and s.get("verdict") in ("good", "bad", "not_verified"):
-                # every sector checked (unreadable ones too) plus what was missing: what the test wrote
-                self.written[self.folder] = sum((s.get("sectors") or {}).values()) * 512 + int(s.get("missing_bytes") or 0)
             self._verdict(*self._judge(code))
         self.set_busy(None)
         folder, old_of = self.folder, self.old_of
@@ -316,14 +317,7 @@ class TestTab(TabBase):
     def old_read(self, folder, result):
         if self.folder == folder and self.mode is None:
             self.old_files = result is True
-            self.forget_written(folder)
             self.update_buttons()
-
-    def forget_written(self, folder):
-        """No test files there now: what a test once wrote there no longer describes them. Kept, it would make a
-        later check call files from another test (made outside the app) incomplete: a false "Drive is bad"."""
-        if not self.old_files:
-            self.written.pop(folder, None)
 
     def _judge(self, code):
         s = self.summary or {}
@@ -331,7 +325,7 @@ class TestTab(TabBase):
         read = size_text(s.get("bytes_read", 0))
         if verdict == "good":
             return "good", "Drive is good.", (f"{read} read back. Every block matched." if self.mode == "verify"
-                                               else f"{read} written and read back. Every block matched.")
+                                               else f"{read} written and read back. Every block matched.") + self._pace()
         if verdict == "bad":
             c = self.model.counts()
             n = c["bad"] + c["changed"] + c["overwritten"]
@@ -352,13 +346,50 @@ class TestTab(TabBase):
             return "untouched", "Nothing to check.", "There are no test files in this folder."
         if verdict == "stopped":
             return "untouched", "Stopped.", "The test files are left in place."
-        return "bad", "The test did not finish.", f"The engine ended without a result (exit {code})."
+        return "untouched", "The test did not finish.", f"The engine ended without a result (exit {code})."
+
+    def save_test_report(self):
+        s = self.summary or {}
+        if self.mode is not None or s.get("event") != "summary":
+            return None
+        import datetime
+        from disky import __version__
+        d, folder = getattr(self, "tested", (None, self.folder))    # the drive tested, not the one picked now
+        words, sectors = dict(LEGEND), s.get("sectors") or {}
+        lines = ["Disky Business test report",
+                 f"Disky Business {__version__}, saved {datetime.datetime.now():%Y-%m-%d %H:%M}"]
+        if d is not None:
+            lines.append(f"Drive: {d.model}, {d.kind_text()}, {drives_mod.size_text(d.size)}")
+        lines += [f"Folder: {folder}", "", self.verdict_title.text(), self.verdict_detail.text(), "",
+                  f"Read back: {size_text(s.get('bytes_read') or 0)}",
+                  f"Missing: {size_text(s.get('missing_bytes') or 0)}"]
+        if s.get("first_bad_offset") is not None:
+            lines.append(f"First damage at: {size_text(s['first_bad_offset'])}")
+        if s.get("read_from_drive_pct") is not None:
+            lines.append(f"Read from the drive (not from memory): {s['read_from_drive_pct']} %")
+        lines.append("Sectors of 512 bytes: " + ", ".join(f"{words[n].lower()} {sectors.get(n, 0):,}".replace(",", " ")
+                                                         for n in ("good", "changed", "bad", "overwritten")))
+        lines += ["", "Damaged places:"] + places(self.model, (CHANGED, OVERWRITTEN, BAD), words)
+        return self.save_report(self.report_name("test", d.model if d else ""), "\n".join(lines) + "\n")
+
+    def _pace(self):
+        """" Writing 410 MiB/s, reading 520 MiB/s; 12 min in all." from the engine's own averages; "" when none
+        came. A fake-capacity stick or a worn drive often shows itself by being slow."""
+        speeds = getattr(self, "speeds", {})
+        phases = (("verify", "reading"),) if self.mode == "verify" else (("write", "writing"), ("verify", "reading"))
+        # a check wrote nothing; below 10 MiB/s one decimal, so a crawling drive never reads "0 MiB/s"
+        parts = [f"{what} {speeds[phase]:.{1 if speeds[phase] < 10 else 0}f} MiB/s" for phase, what in phases
+                 if speeds.get(phase) is not None]
+        if not parts:
+            return ""
+        took = time.monotonic() - self.began
+        took = f"{took / 3600:.1f} h" if took >= 3600 else f"{round(took / 60)} min" if took >= 90 else f"{int(took)} s"
+        text = ", ".join(parts)
+        return f" {text[0].upper()}{text[1:]}; {took} in all."
 
     def _verdict(self, state, title, detail):
         self.verdict_state = state
-        self.verdict_mark.setStyleSheet(f"background: {self.theme.states[state]};")
-        self.verdict_title.setText(title)
-        self.verdict_detail.setText(detail)
+        self.verdict.say(self.theme.states[state], self.theme, title, detail)
         self.stack.setCurrentWidget(self.verdict)
 
 

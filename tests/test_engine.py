@@ -143,6 +143,7 @@ class Damage(unittest.TestCase):
                 events = []
                 engine.write(folder, events.append, size=SIZE, file_bytes=FILE)
                 damage(folder)
+                os.unlink(os.path.join(folder, engine.RECORD))  # no record either: nothing says how much was written
                 summary = engine.verify(folder, events.append, expect_bytes=None, file_bytes=0)
                 self.assertFalse(noticed_missing(amount)(summary, []))
 
@@ -181,7 +182,8 @@ class Writing(unittest.TestCase):
     def test_files_match_f3_layout(self):
         with Folder() as folder:
             engine.write(folder, lambda e: None, size=SIZE, file_bytes=FILE)
-            self.assertEqual(sorted(os.listdir(folder)), ["1.h2w", "2.h2w", "3.h2w"])
+            # f3's files, and the test's own record of how much it wrote (f3 ignores it)
+            self.assertEqual(sorted(os.listdir(folder)), ["1.h2w", "2.h2w", "3.h2w", engine.RECORD])
             self.assertEqual(read_at(f(folder, 2), 0, 4096), pattern.make(FILE, 4096))
 
     def test_existing_test_files_are_never_touched(self):
@@ -238,7 +240,7 @@ class Writing(unittest.TestCase):
             written = engine.write(folder, emit, size=10 * FILE, file_bytes=FILE, stop=stop)
             self.assertLess(written, 10 * FILE)
             self.assertEqual(written % S, 0)
-            self.assertEqual(written, sum(os.path.getsize(os.path.join(folder, n)) for n in os.listdir(folder)))
+            self.assertEqual(written, sum(os.path.getsize(p) for _, p in engine.test_files(folder)))
             summary = engine.verify(folder, lambda e: None, file_bytes=FILE)
             self.assertEqual(summary["sectors"]["good"], written // S)
 

@@ -88,7 +88,7 @@ class DefragTabTests(unittest.TestCase):
         tab.defrag_button.click()
         self.wait(lambda: "1 of 2" in tab.status.text())
         self.assertEqual((tab.defrag_button.text(), tab.defrag_button.isEnabled(), tab.scan_button.isEnabled()),
-                         ("Stop", True, False))
+                         ("Stop defragmenting", True, False))
         tab.defrag_button.click()
         self.wait(lambda: tab.mode is None)
         self.assertIn("Stopped after 1 of 2 files.", tab.status.text())
@@ -230,7 +230,7 @@ class DefragTabTests(unittest.TestCase):
         tab = self.open("good", "ntfs3")
         self.assertEqual((tab.status.text(), tab.scan_button.isEnabled()), (NTFS_WHY, False))
         tab.set_folder("")
-        self.assertEqual(tab.status.text(), "Pick a drive, then press Scan.")
+        self.assertEqual(tab.status.text(), "Pick a drive, then press Start scan.")
 
     def test_theme_reaches_the_defrag_tab(self):
         tab = self.open("good", "btrfs")

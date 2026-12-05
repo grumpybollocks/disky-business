@@ -38,6 +38,10 @@ class Theme:
     crisp_fonts: tuple = ()                      # fonts that read well without smoothing at font_px
     fallback_px: int = 0                         # size used, smoothed, when none of crisp_fonts is installed
     title2: str = ""                             # flat looks: second colour, main button and bar fade into it
+    # Surface map: "very slow" lies between "slow" (states["changed"], a yellow) and "unreadable" (a red), so it
+    # gets an orange. Each look's own orange (its Defrag "in pieces" colour) where it has one; at least 3:1
+    # against map_bg (WCAG 2.1 non-text contrast), measured.
+    very_slow: str = ""
 
 
 # Classic grey desktop look of the late 1990s. A reconstruction of the general style only.
@@ -51,6 +55,7 @@ W98 = Theme(
         "changed": "#e8c800", "overwritten": "#c000c0", "bad": "#e00000",
     },
     frag={"free": "#e4e4e4", "other": "#808080", "whole": "#000080", "fragmented": "#e00000"},
+    very_slow="#e07000",                         # no orange of its own; #ff8000 is only 2.5:1 on white
     light2="#dfdfdf",
     tab_off="#a4a4a4",                           # the tabs behind are darker, so the open one stands out
     # The real font was MS Sans Serif at 11 pixels. It is used when installed; else the closest free one.
@@ -71,6 +76,7 @@ DARK = Theme(
         "changed": "#f9e2af", "overwritten": "#cba6f7", "bad": "#f38ba8",
     },
     frag={"free": "#313244", "other": "#6c7086", "whole": "#f5e0dc", "fragmented": "#fab387"},
+    very_slow="#fab387",
     light2="#313244",
     tab_on="#89b4fa", tab_on_text="#11111b",
 )
@@ -86,6 +92,7 @@ VIOLET = Theme(
         "changed": "#ffd24a", "overwritten": "#ff7ad9", "bad": "#ff4d6d",
     },
     frag={"free": "#3a2d66", "other": "#6a5aa0", "whole": "#c9b6ff", "fragmented": "#ffb347"},
+    very_slow="#ffb347",
     light2="#3a2d66",
     tab_on="#a06bff", tab_on_text="#ffffff",
 )
@@ -103,6 +110,7 @@ MODERN = Theme(
         "changed": "#f59e0b", "overwritten": "#a855f7", "bad": "#ef4444",
     },
     frag={"free": "#e5e7eb", "other": "#9ca3af", "whole": "#0f766e", "fragmented": "#ea580c"},
+    very_slow="#ea580c",
     light2="#ffffff", block_style="soft", frag_style="fine",
     fonts=_MODERN_FONTS, font_px=14, smooth=True, bold_ui=False,
     flat=True, border="#d5d9e0", button="#ffffff", hover="#e8eefc", muted="#5b6472", faint="#a9b0bb",
@@ -120,6 +128,7 @@ MODERN_DARK = Theme(
         "changed": "#fbbf24", "overwritten": "#c084fc", "bad": "#f87171",
     },
     frag={"free": "#2a2e37", "other": "#7b8494", "whole": "#2dd4bf", "fragmented": "#fb923c"},
+    very_slow="#fb923c",
     light2="#2a2e37", block_style="soft", frag_style="fine",
     fonts=_MODERN_FONTS, font_px=14, smooth=True, bold_ui=False,
     flat=True, border="#30343d", button="#232730", hover="#2c3340", muted="#a3abb8", faint="#5a6170",
@@ -137,6 +146,7 @@ NEON = Theme(
         "changed": "#ffc94a", "overwritten": "#22b8ee", "bad": "#ff5d73",
     },
     frag={"free": "#22252d", "other": "#6b7280", "whole": "#a5f3fc", "fragmented": "#ff8a4c"},
+    very_slow="#ff8a4c",
     light2="#262a33", block_style="soft", frag_style="fine",
     fonts=_MODERN_FONTS, font_px=14, smooth=True, bold_ui=False,
     flat=True, border="#262a33", button="#1c1f26", hover="#252a35", muted="#9aa1b1", faint="#565d6c",

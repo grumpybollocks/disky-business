@@ -57,14 +57,19 @@ found: `bad`, then `overwritten`, then `changed`.
 
 Other exits: 3 for an `error` event.
 
-`verify` on its own cannot know how much a test wrote, so a lost end of the test data (the last files gone, the
-last file cut short) goes unseen. `verify --expect-bytes N` gives it that amount: whatever is missing at the end
-then counts as missing, and the verdict is `bad`. The window passes it for "Check test files again" when it ran
-the test itself in the same session; the command line's NOT VERIFIED message names the number.
+A lost end of the test data (the last files gone, the last file cut short) shows only when the check knows how
+much was written. `write` and `test` therefore leave a record next to the test files, `disky-test.json` (512 bytes:
+`{"disky_test_record": 1, "written_bytes": N}`). It is made before the drive fills (`written_bytes` null until the
+end), filled in after the last data was flushed, and removed again when nothing was written. `verify` uses it when
+every test file is older than the record (2 s slack: FAT's time steps); a test file made later by another program
+means the record no longer describes the files, and it is not used. A file of that name that is not such a record
+is never written or removed. f3 ignores the record (f3 10.0, src/libfile.c: only digits + `.h2w` are its files).
+`verify --expect-bytes N` gives the amount by hand and wins over the record. Whatever is missing at the end then
+counts as missing, and the verdict is `bad`.
 
 ## Warning and error codes
 
-`system_drive`, `memory_folder` (the folder is in the computer's memory, tmpfs or ramfs, not on a drive: the figures and the verdict are about memory; sent instead of `system_drive`, the reserve is kept), `short_file`, `stopped`, `test_file`, `kept_file` (a file with a test file's name but no test data in it; `clean` never removes it), `reserve_reached` (free space dropped during writing; writing stopped to keep the reserve), `missing_file` (a test file in the middle of the numbering is gone; counted as missing), `timeout` (a system tool ran past its time limit and was ended), `read_error` (the drive could not read a block of a test file: that block is sent as a `bad` block with all its sectors bad, and the check goes on with the next block; the first five are named one by one, more are summed up in one last `read_error`) (warnings); `no_folder`, `existing_files`, `os_error` (errors).
+`system_drive`, `memory_folder` (the folder is in the computer's memory, tmpfs or ramfs, not on a drive: the figures and the verdict are about memory; sent instead of `system_drive`, the reserve is kept), `short_file`, `stopped`, `test_file`, `kept_file` (a file with a test file's name but no test data in it; `clean` never removes it), `reserve_reached` (free space dropped during writing; writing stopped to keep the reserve), `missing_file` (a test file in the middle of the numbering is gone; counted as missing), `timeout` (a system tool ran past its time limit and was ended), `read_error` (the drive could not read a block of a test file: that block is sent as a `bad` block with all its sectors bad, and the check goes on with the next block; the first five are named one by one, more are summed up in one last `read_error`), `skipped_back` (after an unreadable block the check skips ahead as GNU ddrescue does: the first skip 1/32768 of the data, at least one block, doubled after each unreadable block, back to the first size after good data, at most 1 %; when the first pass is done, it says how much was skipped and reads all of it, block by block, so no byte goes unchecked) (warnings); `no_folder`, `existing_files`, `os_error`, `io_error` (the drive or its connection failed: an input/output error while writing; the window shows it red, the other errors grey) (errors).
 
 ## Defragment all (added 2026-11-27, still contract version 1)
 

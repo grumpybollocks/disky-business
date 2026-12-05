@@ -55,6 +55,8 @@ class DefragTab(TabBase):
         self.summary = self.result = None
         self.model = MapModel(layout=True)
         self.map = BlockMap(self.model, theme)
+        self.map.words = {AS_STATE[k]: label for k, label in LEGEND}
+        self.map.where = False                          # its blocks are not 1 MiB of the drive: no place is named
         self.map.setMinimumHeight(120)
         frame = self.framed(self.map)
         key = self.legend(LEGEND)
@@ -62,10 +64,10 @@ class DefragTab(TabBase):
         self.files = QListWidget()
         self.files.setFixedHeight(170)
         self.files.itemSelectionChanged.connect(self.update_buttons)
-        self.status = QLabel("Pick a drive, then press Scan.")
+        self.status = QLabel("Pick a drive, then press Start scan.")
         self.status.setObjectName("status")
         self.status.setWordWrap(True)
-        self.scan_button = QPushButton("Scan")
+        self.scan_button = QPushButton("Start scan")
         self.scan_button.setObjectName("primary")
         self.scan_button.clicked.connect(self.scan_or_stop)
         self.defrag_button = QPushButton("Defragment all")
@@ -124,11 +126,11 @@ class DefragTab(TabBase):
             if windows:
                 self.status.setText(NTFS_WHY)
             elif not folder:
-                self.status.setText(hint or "Pick a drive, then press Scan.")
+                self.status.setText(hint or "Pick a drive, then press Start scan.")
             elif fs in frag.TOOLS:
-                self.status.setText(f"{fs_name(fs)}: press Scan. Scanning only reads.")
+                self.status.setText(f"{fs_name(fs)}: press Start scan. Scanning only reads.")
             elif fs == "exfat":
-                self.status.setText("exFAT: press Scan. It only reads, and asks for the admin password because "
+                self.status.setText("exFAT: press Start scan. It only reads, and asks for the admin password because "
                                     "the drive's tables are read directly. " + NO_TOOL.format(fs="exFAT"))
             else:
                 self.status.setText(f"No fragmentation information for {fs_name(fs) if fs else 'this file system'} yet.")
@@ -144,9 +146,9 @@ class DefragTab(TabBase):
         self.status.setVisible(self.mode != "defrag")
         fs = self.kind()
         busy = self.mode is not None
-        self.scan_button.setText("Stop" if self.mode == "scan" else "Scan")
+        self.scan_button.setText("Stop scan" if self.mode == "scan" else "Start scan")
         self.scan_button.setEnabled(bool(self.folder) and (fs in frag.TOOLS or fs == "exfat") and self.mode != "defrag")
-        self.defrag_button.setText("Stop" if self.mode == "defrag" else "Defragment all")
+        self.defrag_button.setText("Stop defragmenting" if self.mode == "defrag" else "Defragment all")
         self.defrag_button.setEnabled(self.mode == "defrag" or (not busy and fs in frag.TOOLS and self.fragmented > 0))
         self.panel.set_busy(busy)
 

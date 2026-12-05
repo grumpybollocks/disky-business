@@ -66,6 +66,38 @@ class ProgressLine(QWidget):
         self.right.setText(right)
 
 
+class VerdictCard(QFrame):
+    """A result, shown the same way on every tab that judges something: a colour mark, a title and a line under it.
+
+    The mark has a thin edge in the card's text colour: some state colours are faint on purpose (grey for "not
+    judged", a light green), and the edge keeps the mark visible in every look (WCAG 2.1, 3:1 for graphics)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("verdict")
+        self.mark = QLabel()
+        self.mark.setFixedSize(34, 34)
+        self.title = QLabel()
+        self.title.setWordWrap(True)
+        self.title.setObjectName("verdict_title")
+        self.detail = QLabel()
+        self.detail.setWordWrap(True)
+        words = QVBoxLayout()
+        words.addWidget(self.title)
+        words.addWidget(self.detail)
+        row = QHBoxLayout(self)
+        row.addWidget(self.mark)
+        row.addLayout(words, 1)
+
+    def paint(self, colour, theme):
+        self.mark.setStyleSheet(f"background: {colour}; border: 1px solid {theme.field_text};")
+
+    def say(self, colour, theme, title, detail):
+        self.paint(colour, theme)
+        self.title.setText(title)
+        self.detail.setText(detail)
+
+
 class TabBase(QWidget):
     title = ""
     NOTE = ""                           # the hint under the folder box
@@ -257,6 +289,33 @@ class TabBase(QWidget):
             if self.mode is not None and not self.continuing:
                 self.set_busy(None)
             self.continuing = False
+
+    def save_report(self, name, text):
+        """Ask where (the home folder suggested), write the report, say so in the tip line. The saved path, or None
+        when cancelled or it could not be written."""
+        path = self.ask_path(os.path.join(os.path.expanduser("~"), name))
+        if not path:
+            return None
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            self.tip(f"The report was not saved: {e.strerror}.")
+            return None
+        self.tip(f"Report saved to {path}")
+        return path
+
+    def ask_path(self, suggested):                      # replaced in tests
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getSaveFileName(self, "Save the report", suggested, "Text (*.txt)")[0]
+
+    @staticmethod
+    def report_name(kind, what):
+        """'disky-test-PORTABLE-SSD-250-2026-12-05-1840.txt': the drive's model, safe for any file system."""
+        import datetime
+        import re
+        safe = re.sub(r"[^A-Za-z0-9._]+", "-", what or "folder").strip("-")[:40] or "drive"
+        return f"disky-{kind}-{safe}-{datetime.datetime.now():%Y-%m-%d-%H%M}.txt"
 
     def password_words(self):
         """What a question says about the password: asked once per session, or not at all any more."""

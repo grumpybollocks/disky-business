@@ -263,6 +263,10 @@ def main():
         say(event="error", code="existing_files", message="Test files are there. Check them with: disky verify <folder>")
         return 3
     say(event="phase", phase="write", total_bytes=N * MIB, free_bytes=N * MIB)
+    if scenario == "io_error":              # the drive stops answering while being written
+        say(event="blocks", phase="write", first=0, count=20, state="written")
+        say(event="error", code="io_error", message="The drive stopped answering (input/output error) at /a/2.h2w.")
+        return 3
     if scenario == "slow":
         stop = []
         signal.signal(signal.SIGINT, lambda *_: stop.append(1))

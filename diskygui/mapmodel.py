@@ -91,6 +91,15 @@ class MapModel:
             part[part < CHANGED] = WORKING
         return out, b
 
+    def runs(self, codes):
+        """(first block, count, code) of every stretch of neighbouring blocks in one state that is in `codes`."""
+        s = self.states
+        if not len(s):
+            return []
+        cuts = np.flatnonzero(np.diff(s)) + 1
+        starts, ends = np.concatenate(([0], cuts)), np.concatenate((cuts, [len(s)]))
+        return [(int(a), int(b - a), int(s[a])) for a, b in zip(starts, ends) if int(s[a]) in codes]
+
     def counts(self):
         """How many blocks are in each state, by name."""
         c = np.bincount(self.states, minlength=len(NAMES))

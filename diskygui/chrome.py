@@ -174,8 +174,6 @@ def stylesheet(t):
     down = _arrow("down", t, [(1, 3), (4, 6), (7, 3)])
     px, bold = text_look(t)[0], ("bold" if t.bold_ui else "normal")
     families = ", ".join(f'"{name}"' for name in t.fonts)
-    # One colour, or a fade from the first to the second when the look has two.
-    main = (f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {t.title}, stop:1 {t.title2})" if t.title2 else t.title)
     return f"""
 QWidget {{ background: {t.face}; color: {t.text}; font-family: {families}; font-size: {px}px; }}
 QLabel {{ background: transparent; }}

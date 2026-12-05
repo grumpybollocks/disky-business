@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-from . import smart
+from . import history, smart
 from .deepview import DeepView
 from .defragtab import admin_wrap
 from .tabbase import TabBase
@@ -217,6 +217,10 @@ class SmartTab(TabBase):
                 msg = f"{d.model}: the {main} items that matter are shown, problems first."
                 if main < len(self.rows):
                     msg += f" Tick \"Show all items\" for the other {len(self.rows) - main}."
+                # what changed since this drive was first read here (internal drives; see history.py)
+                since = history.note(history.remember(d, self.rows), self.rows)
+                if since:
+                    msg += " " + since
         self.detail.setText(msg)
         self.fill()
         self.update_buttons()
