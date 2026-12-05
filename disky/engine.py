@@ -18,6 +18,7 @@ BLOCK = 1 << 20          # one map block = 1 MiB
 CHUNK = 8 * BLOCK        # bytes made, written or read in one go
 SYNC_EVERY = 64 * BLOCK  # flush this often so the speed shown is the drive's
 READ_PROOF_PCT = 99.0    # below this the read-back did not come from the drive
+NAMED_READ_ERRORS = 5    # unreadable blocks named one by one in warnings; the rest in one total at the end
 _NAME = re.compile(r"^([1-9]\d*)\.h2w$")   # 1.h2w, 2.h2w ... never 0001.h2w
 
 
@@ -243,7 +244,7 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
     prog = _Progress(emit, "verify", total)
     counts = [0, 0, 0, 0]
     missing = 0
-    read_total = unreadable = 0
+    read_total = unreadable = unread_blocks = 0
     first_bad = None
     have = {n for n, _ in files}
     for gone in (n for n in range(max(have, default=-1)) if n not in have):
@@ -266,7 +267,8 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
             pos = slow_until = 0
             while not stop.is_set():
                 try:
-                    buf = os.read(fd, BLOCK if pos < slow_until else CHUNK)
+                    # re-reading after an error: up to the next block edge, so a mark never spills into a neighbour
+                    buf = os.read(fd, BLOCK - pos % BLOCK if pos < slow_until else CHUNK)
                     while len(buf) % pattern.SECTOR:     # short read: finish the sector
                         more = os.read(fd, pattern.SECTOR - len(buf) % pattern.SECTOR)
                         if not more:
@@ -279,7 +281,7 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
                         slow_until = pos + CHUNK
                         os.lseek(fd, pos, os.SEEK_SET)
                         continue
-                    n = min(BLOCK, os.fstat(fd).st_size - pos)
+                    n = min(BLOCK - pos % BLOCK, os.fstat(fd).st_size - pos)
                     if n <= 0:
                         break
                     sectors = -(-n // pattern.SECTOR)
@@ -288,9 +290,11 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
                         first_bad = base + pos
                     _blocks(emit, "verify", (base + pos) // BLOCK, 1, "bad",
                             {"good": 0, "changed": 0, "bad": sectors, "overwritten": 0}, base + pos)
-                    emit({"event": "warning", "code": "read_error",
-                          "message": f"The drive could not read the block at {(base + pos) // BLOCK} MiB "
-                                     "(input/output error). It counts as bad; the check goes on."})
+                    unread_blocks += 1
+                    if unread_blocks <= NAMED_READ_ERRORS:     # a dying drive can have thousands: the map shows all
+                        emit({"event": "warning", "code": "read_error",
+                              "message": f"The drive could not read the block at {(base + pos) // BLOCK} MiB "
+                                         "(input/output error). It counts as bad; the check goes on."})
                     pos += n
                     unreadable += n
                     prog.add(n)
@@ -343,6 +347,10 @@ def verify(folder, emit, expect_bytes=None, drop_cache=True, file_bytes=GIB, sto
         finally:
             os.close(fd)
     prog.add(0, force=True)
+    if unread_blocks > NAMED_READ_ERRORS:
+        emit({"event": "warning", "code": "read_error",
+              "message": f"In all, the drive could not read {unread_blocks} blocks ({unreadable // BLOCK} MiB). "
+                         "They are marked bad on the map."})
     if expect_bytes is not None and read_total + unreadable < expect_bytes and not stop.is_set():
         missing = max(missing, expect_bytes - read_total - unreadable)     # unreadable bytes count as bad, not missing
         if first_bad is None:                       # the data ends early: the loss starts where it ends

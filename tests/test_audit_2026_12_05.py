@@ -48,6 +48,47 @@ class Engine(unittest.TestCase):
         self.assertEqual([(e["first"], e["count"]) for e in bad], [(2, 1)])
         self.assertTrue(any(e["event"] == "warning" and e["code"] == "read_error" for e in out))
 
+    def test_1_a_dying_drive_is_not_a_flood_of_warnings(self):
+        def zone(fd, n):                             # 40 unreadable blocks in a row, from 10 MiB
+            try:
+                name = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError:
+                name = ""
+            at = os.lseek(fd, 0, os.SEEK_CUR)
+            if name.endswith(".h2w") and at < 50 * MIB and 10 * MIB < at + n:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            return _real_read(fd, n)
+        with Folder() as d:
+            events(["write", d, "--size", "64M", "--keep-free", "0"])
+            with mock.patch.object(engine.os, "read", zone):
+                code, out = events(["verify", d])
+        warned = [e["message"] for e in out if e.get("code") == "read_error"]
+        self.assertEqual(len(warned), engine.NAMED_READ_ERRORS + 1)
+        self.assertIn("40 blocks", warned[-1])
+        self.assertEqual(sum(1 for e in out if e["event"] == "blocks" and e["state"] == "bad"), 40)   # map: all
+
+    def test_1_after_a_short_read_the_bad_mark_stays_in_its_own_block(self):
+        bad = 3 * MIB + 512
+
+        def short_then_eio(fd, n):                   # as the kernel does: what it could, then the error
+            try:
+                name = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError:
+                name = ""
+            at = os.lseek(fd, 0, os.SEEK_CUR)
+            if name.endswith(".h2w") and at <= bad < at + n:
+                if at < bad:
+                    return _real_read(fd, bad - at)
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            return _real_read(fd, n)
+        with Folder() as d:
+            events(["write", d, "--size", "16M", "--keep-free", "0"])
+            with mock.patch.object(engine.os, "read", short_then_eio):
+                code, out = events(["verify", d])
+        summary = next(e for e in out if e["event"] == "summary")
+        self.assertEqual(summary["sectors"]["bad"], (4 * MIB - bad) // 512)      # only the rest of block 3
+        self.assertEqual(summary["bytes_read"], 16 * MIB - (4 * MIB - bad))
+
     def test_4_verify_alone_notices_the_end_is_missing_when_told_how_much_was_written(self):
         with Folder() as d:
             events(["write", d, "--size", "16M", "--keep-free", "0"])

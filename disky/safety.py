@@ -25,7 +25,7 @@ def in_memory(path, mountinfo="/proc/self/mountinfo"):
 
 
 def is_system_drive(path, mountinfo="/proc/self/mountinfo", home=None):
-    """True when the folder is on the device that holds / or the home folder, or lives in memory (tmpfs),
+    """True when the folder is on a device that holds /, /boot, /usr, /var or the home folder, or lives in memory (tmpfs),
     where filling it would fill the computer's memory."""
     from .mounts import holding
     if holding(path, mountinfo)[1] in MEMORY_FS:
