@@ -107,6 +107,14 @@ class Engine(unittest.TestCase):
         with self.assertRaises(exfat.ExfatError):
             exfat.Volume(Image(bytes(boot) + bytes(1 << 20)))
         self.assertLessEqual(max(asked), 512)                           # refused before reading the table
+        # Found by the second audit: a header wrong but consistent with itself (a volume of 2^40 sectors on a
+        # 4.5 KiB image) passed the checks above. The volume must also fit in what is really there.
+        struct.pack_into("<QQ", boot, 64, 0, 1 << 40)
+        struct.pack_into("<5I", boot, 80, 1, 0xFFFFFFF0, 0xFFFFFFF1, 0xFFFFFFF0, 4)
+        asked.clear()
+        with self.assertRaises(exfat.ExfatError):
+            exfat.Volume(Image(bytes(boot) + bytes(4096)))
+        self.assertLessEqual(max(asked), 512)
 
     def test_4_verify_alone_notices_the_end_is_missing_when_told_how_much_was_written(self):
         with Folder() as d:

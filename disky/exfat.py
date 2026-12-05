@@ -40,7 +40,8 @@ class Volume:
             raise ExfatError("The exFAT boot sector holds impossible sizes.")
         # The clusters must fit in the volume and the table must lie before them: a damaged boot sector could
         # otherwise ask for up to 16 GiB of allocation table in one read (as admin, through the helper).
-        if (heap_off > volume_sectors or fat_off + fat_len > heap_off
+        size = self.f.seek(0, 2)                    # the real size; for a drive too, where st_size is 0
+        if ((volume_sectors << sector_shift) > size or heap_off > volume_sectors or fat_off + fat_len > heap_off
                 or self.count > (volume_sectors - heap_off) >> cluster_shift):
             raise ExfatError("The exFAT boot sector holds sizes that do not fit the volume.")
         self.sector = 1 << sector_shift
