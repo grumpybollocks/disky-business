@@ -5,9 +5,9 @@ Squares are kept in an off-screen picture; only squares whose state changed are 
 blit. Room for later layers: square_at() and blocks_of() already answer "what is under the mouse".
 """
 import numpy as np
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QToolTip, QWidget
 
 from .blockstyles import STYLES
 from .mapmodel import NAMES
@@ -123,3 +123,36 @@ class BlockMap(QWidget):
     def blocks_of(self, i):
         """(first block, count) that square i stands for."""
         return int(self._bounds[i]), max(1, int(self._bounds[i + 1] - self._bounds[i]))
+
+    # -- what is under the mouse -------------------------------------------------------------------------------
+    words = {}                  # state name -> the tab's own legend word; a tab sets it
+    where = True                # False where a block is not a fixed 1 MiB of the drive (the Defrag map)
+
+    def describe(self, i):
+        """The hover text for square i: where it lies (when known) and what its blocks are, in the legend's words."""
+        first, count = self.blocks_of(i)
+        part = self.model.states[first:first + count]
+        tally = np.bincount(part, minlength=len(NAMES)) if len(part) else np.zeros(len(NAMES), np.int64)
+        # worst first, the way the map itself shows a square
+        found = [f"{int(tally[k])} {self.words.get(NAMES[k], NAMES[k]).lower()}" for k in (5, 4, 3, 2, 1, 0)
+                 if tally[k]]
+        what = ", ".join(found) or self.words.get("untouched", "not touched").lower()
+        if not self.where:
+            return f"{count} block{'s' if count != 1 else ''}: {what}"
+        a, b = first * self.model.block_bytes, (first + count) * self.model.block_bytes
+        if b - a >= (1 << 30) // 10:                    # wide enough that one decimal of GiB tells the ends apart
+            where = f"{a / (1 << 30):.1f} GiB – {b / (1 << 30):.1f} GiB"
+        else:                                           # else exact MiB (the engine's blocks are whole MiB)
+            where = f"{a >> 20:,} MiB – {b >> 20:,} MiB".replace(",", " ")
+        return f"At {where}: {what}"
+
+    def event(self, e):
+        if e.type() == QEvent.ToolTip:
+            i = self.square_at(e.pos().x(), e.pos().y())
+            if i is None:
+                QToolTip.hideText()
+                e.ignore()
+            else:
+                QToolTip.showText(e.globalPos(), self.describe(i), self)
+            return True
+        return super().event(e)

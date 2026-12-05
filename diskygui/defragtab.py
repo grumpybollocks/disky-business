@@ -55,6 +55,8 @@ class DefragTab(TabBase):
         self.summary = self.result = None
         self.model = MapModel(layout=True)
         self.map = BlockMap(self.model, theme)
+        self.map.words = {AS_STATE[k]: label for k, label in LEGEND}
+        self.map.where = False                          # its blocks are not 1 MiB of the drive: no place is named
         self.map.setMinimumHeight(120)
         frame = self.framed(self.map)
         key = self.legend(LEGEND)

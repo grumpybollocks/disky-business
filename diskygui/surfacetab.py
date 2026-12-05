@@ -61,6 +61,7 @@ class SurfaceTab(TabBase):
         self.shown_for = None                           # the drive (its path) the map and the words belong to
         self.model = MapModel()
         self.map = BlockMap(self.model, theme)
+        self.map.words = dict(LEGEND)                   # hover in this tab's words: fast, slow, unreadable
         about = QLabel(ABOUT)
         about.setObjectName("intro")
         about.setWordWrap(True)

@@ -267,6 +267,41 @@ class Window(unittest.TestCase):
         self.assertIn("input/output error", tab.verdict_detail.text())
         self.assertIn("another port", tab.verdict_detail.text())
 
+    def test_item6_hovering_a_square_says_where_and_what_in_the_tabs_words(self):
+        QApplication.instance() or QApplication([])
+        win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)
+        self.addCleanup(win.close)
+        win.resize(1180, 760)
+        win.show()
+        test, surface, defrag = win.pages[0], win.pages[3], win.pages[4]
+        test.model.set_total_blocks(4096)                    # 4 GiB of 1 MiB blocks
+        test.model.set_blocks(0, 4096, 2)                    # good
+        test.model.set_blocks(2048, 3, 5)                    # 3 bad at 2 GiB
+        test.map.resize(800, 400)
+        test.map.refresh()
+        square = next(i for i in range(len(test.map._shown)) if test.map.blocks_of(i)[0] <= 2048
+                      < sum(test.map.blocks_of(i)))
+        a, n = test.map.blocks_of(square)
+        bad = len(set(range(a, a + n)) & {2048, 2049, 2050})
+        good = f", {n - bad} good" if n > bad else ""
+        mib = lambda v: f"{v:,}".replace(",", " ")          # noqa: E731  (thousands grouped as on the SMART tab)
+        self.assertEqual(test.map.describe(square), f"At {mib(a)} MiB – {mib(a + n)} MiB: {bad} bad{good}")
+        wide = test.map
+        wide.model.set_total_blocks(1 << 20)                 # 1 TiB: squares hundreds of MiB wide
+        wide.refresh()
+        self.assertRegex(wide.describe(1), r"^At \d+\.\d GiB – \d+\.\d GiB: ")
+        surface.model.set_total_blocks(10)
+        surface.model.set_blocks(0, 10, 5)
+        surface.map.resize(800, 400)
+        surface.map.refresh()
+        self.assertIn("unreadable", surface.map.describe(0))  # the Surface tab's own word, not "bad"
+        defrag.model.set_total_blocks(10)
+        defrag.model.set_blocks(0, 10, 5)
+        defrag.map.resize(800, 400)
+        defrag.map.refresh()
+        self.assertEqual(defrag.map.describe(0).split(": ")[1], "1 file in pieces")      # no place: unknown there
+        self.assertNotIn("GiB", defrag.map.describe(0))
+
     def test_item4_a_good_verdict_says_how_fast_and_how_long(self):
         app = QApplication.instance() or QApplication([])
         win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)

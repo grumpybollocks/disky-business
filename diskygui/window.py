@@ -105,6 +105,7 @@ class TestTab(TabBase):
         self.folder_box, self.choose = self.panel.folder_box, self.panel.choose
 
         self.map = BlockMap(self.model, theme)
+        self.map.words = dict(LEGEND)                   # hover: "At 2.3 GiB – 2.4 GiB: 4 bad, 60 good"
         frame = self.framed(self.map)
         legend = self.legend(LEGEND)
         self.paint_legend(theme.states)
