@@ -114,6 +114,8 @@ class SurfaceTab(TabBase):
         self.colours = dict(theme.states, overwritten=theme.very_slow or theme.states["overwritten"])
         self.map.set_look(theme, None, {"overwritten": self.colours["overwritten"]})
         self.paint_legend(self.colours)
+        if getattr(self, "card_on", False) and self.result:     # the card's colours are set once: set them again
+            self.card.paint(self.colours[headline(self.result)[0]], theme)
 
     # -- what may be scanned ---------------------------------------------------------------------------------
     def refusal(self, d):

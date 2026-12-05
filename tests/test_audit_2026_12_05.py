@@ -326,6 +326,9 @@ class Window(unittest.TestCase):
         self.assertEqual(tab.card.title.text(), "Very slow blocks found.")
         self.assertIn(THEMES["neon"].very_slow, tab.card.mark.styleSheet())
         self.assertIn("border: 1px solid", tab.card.mark.styleSheet())     # visible in every look
+        win.set_theme(THEMES["w98"])                         # review finding: the card kept the old look's colours
+        self.assertEqual(tab.card.mark.styleSheet(), f"background: {THEMES['w98'].very_slow}; "
+                                                     f"border: 1px solid {THEMES['w98'].field_text};")
 
     def test_item4_a_good_verdict_says_how_fast_and_how_long(self):
         app = QApplication.instance() or QApplication([])
