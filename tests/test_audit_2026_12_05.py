@@ -434,7 +434,8 @@ class Window(unittest.TestCase):
         self.assertEqual(defrag.map.describe(0).split(": ")[1], "file in pieces 1")      # no place: unknown there
         self.assertNotIn("GiB", defrag.map.describe(0))
 
-    def test_item8_9_surface_result_card_and_very_slow_in_orange(self):
+    # Items 8 and 9 in three tests, so a crash on CI (Python 3.11, 2026-12-05) shows which step it follows.
+    def test_item8_9a_the_worst_thing_found_decides_the_card(self):
         from diskygui import surfacetab
         from diskygui.theme import THEMES as LOOKS
         for look in LOOKS.values():                          # every look has its orange, used on map and legend
@@ -444,21 +445,33 @@ class Window(unittest.TestCase):
         self.assertEqual(surfacetab.headline({"blocks": {"very_slow": 3, "slow": 9}})[0], "overwritten")
         self.assertEqual(surfacetab.headline({"blocks": {"fast": 9}, "stopped": True}), ("untouched", "Stopped."))
         self.assertEqual(surfacetab.headline({"blocks": {"fast": 9}}), ("good", "Every block read in good time."))
+
+    def surface_with_result(self):
         QApplication.instance() or QApplication([])
         win = MainWindow(theme=THEMES["neon"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)
         self.addCleanup(win.close)
         tab = win.pages[3]
-        self.assertEqual(tab.map.colours["overwritten"], THEMES["neon"].very_slow)
-        self.assertNotEqual(win.pages[0].map.colours["overwritten"], THEMES["neon"].very_slow)  # Test map: own blue
         tab.result = {"blocks": {"fast": 5, "very_slow": 1}, "total_bytes": 6 << 20}
         tab.on_finished(0, "")
+        return win, tab
+
+    def test_item8_9b_surface_result_card_and_very_slow_in_orange(self):
+        win, tab = self.surface_with_result()
+        self.assertEqual(tab.map.colours["overwritten"], THEMES["neon"].very_slow)
+        self.assertNotEqual(win.pages[0].map.colours["overwritten"], THEMES["neon"].very_slow)  # Test map: own blue
         self.assertTrue(tab.card_on)
         self.assertEqual(tab.card.title.text(), "Very slow blocks found.")
         self.assertIn(THEMES["neon"].very_slow, tab.card.mark.styleSheet())
         self.assertIn("border: 1px solid", tab.card.mark.styleSheet())     # visible in every look
+
+    def test_item8_9c_the_card_follows_a_change_of_look(self):
+        win, tab = self.surface_with_result()
         win.set_theme(THEMES["w98"])                         # review finding: the card kept the old look's colours
         self.assertEqual(tab.card.mark.styleSheet(), f"background: {THEMES['w98'].very_slow}; "
                                                      f"border: 1px solid {THEMES['w98'].field_text};")
+
+    def test_zz_end(self):
+        """Nothing with Qt: if CI crashes after this one, the cause is not one step but the file's windows."""
 
     def test_item5_test_and_surface_reports_name_every_damaged_place(self):
         tab = self.finished("bad")                   # fake drive: one bad block at 57 MiB
