@@ -3,6 +3,7 @@
 import argparse
 import errno
 import io
+import json
 import os
 import shutil
 import sys
@@ -239,6 +240,58 @@ class Engine(unittest.TestCase):
             selftest.find("sdz", run=lambda *a, **k: Done)
 
 
+class History(unittest.TestCase):
+    """Item 7: the SMART tab says what changed since a drive was first read here."""
+
+    def rows(self, spots, life):
+        from diskygui.smart import Row
+        return [Row("Worn-out spots replaced", f"{spots} sectors"), Row("Life left", f"{life} %"),
+                Row("Hours switched on", "8 212 hours")]          # not a wear item: not kept
+
+    def drive(self, serial="S123", usb=False, smart="ata", model="EXAMPLE SSD"):
+        from diskygui import drives
+        return drives.Drive(model, 1 << 40, "SSD", usb, drives.Health(), smart=smart, serial=serial)
+
+    def test_item7_changes_since_first_read_and_no_serial_ever_stored(self):
+        import datetime
+        from diskygui import history
+        with Folder() as d:
+            file = os.path.join(d, "h.json")
+            day1, day9 = datetime.date(2026, 12, 3), datetime.date(2026, 12, 11)
+            first = history.remember(self.drive(), self.rows(0, 97), today=day1, file=file)
+            self.assertEqual(history.note(first, self.rows(0, 97), today=day1), "")       # first day: nothing to say
+            first = history.remember(self.drive(), self.rows(8, 94), today=day9, file=file)
+            self.assertEqual(history.note(first, self.rows(8, 94), today=day9),
+                             "Since it was first read here (3 December 2026): worn-out spots replaced 0 → 8, "
+                             "life left 97 → 94.")
+            self.assertEqual(history.note(first, self.rows(0, 97), today=day9),
+                             "No change since it was first read here (3 December 2026).")
+            text = open(file, encoding="utf-8").read()
+            self.assertNotIn("S123", text)                  # the serial is only ever hashed
+            self.assertNotIn("Hours", text)                 # only the wear items are kept
+            history.remember(self.drive(), self.rows(9, 94), today=day9, file=file)
+            self.assertEqual(len(json.load(open(file))[history.key(self.drive())]), 2)   # one per day
+
+    def test_item7_drives_whose_serial_may_not_be_their_own_get_no_history(self):
+        from diskygui import history
+        for drive in (self.drive(serial=""), self.drive(usb=True), self.drive(smart="")):
+            self.assertIsNone(history.key(drive))
+        self.assertNotEqual(history.key(self.drive()), history.key(self.drive(serial="S124")))   # two drives
+
+    def test_item7_a_broken_history_file_is_started_again_not_a_crash(self):
+        from diskygui import history
+        with Folder() as d:
+            file = os.path.join(d, "h.json")
+            with open(file, "w") as f:
+                f.write("{not json")
+            self.assertIsNotNone(history.remember(self.drive(), self.rows(0, 97), file=file))
+            self.assertIn(history.key(self.drive()), json.load(open(file)))
+
+    def test_item7_tests_never_write_into_the_users_data_folder(self):
+        from diskygui import history
+        self.assertNotIn(os.path.expanduser("~/.local/share"), history.path())
+
+
 class Leftovers(unittest.TestCase):
     """A window that crashes or is killed must not leave a job running."""
 
@@ -450,6 +503,22 @@ class Window(unittest.TestCase):
         lines = places(m, (5,), {"bad": "Bad"})
         self.assertEqual(len(lines), 201)
         self.assertEqual(lines[-1], "  and 50 more")
+
+    def test_item7_the_smart_tab_says_what_changed_since_first_read(self):
+        import datetime
+        from diskygui import drives, history
+        from diskygui.smart import Row
+        QApplication.instance() or QApplication([])
+        win = MainWindow(theme=THEMES["w98"], runner=EngineRunner([sys.executable, FAKE, "good"]), drives=list)
+        self.addCleanup(win.close)
+        tab = win.pages[2]
+        d = drives.Drive("EXAMPLE SSD", 1 << 40, "SSD", False, drives.Health(), smart="ata", serial="S9")
+        then = [Row("Worn-out spots replaced", "0 sectors")]
+        now = [Row("Worn-out spots replaced", "8 sectors")]
+        history.remember(d, then, today=datetime.date(2026, 12, 1))     # into the tests' own data folder
+        tab.show(d, now, "")
+        self.assertIn("Since it was first read here (1 December 2026): worn-out spots replaced 0 → 8.",
+                      tab.detail.text())
 
     def test_item4_a_good_verdict_says_how_fast_and_how_long(self):
         app = QApplication.instance() or QApplication([])

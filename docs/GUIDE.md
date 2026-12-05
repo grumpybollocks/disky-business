@@ -59,6 +59,12 @@ under the drive list says so.
 The top line says what to do: no warnings, keep a backup, or copy your files off now. The items that matter are
 listed first, problems in red; **Show all items** lists the rest.
 
+For internal drives the app keeps the wear items of each reading (one a day) and says what changed since the drive
+was first read here: "Since it was first read here (3 December 2026): worn-out spots replaced 0 → 8". A growing
+number is the sign to act on. The record stays on this computer (`~/.local/share/disky-business/smart-history.json`)
+and holds no serial number, only a one-way hash of it. Drives behind USB get no history: the serial a USB case or
+card reader gives is often its own, so two drives could be taken for one.
+
 - **Score, Worst, Fails at**: the drive's own mark for an item. It fails when the score drops to "Fails at".
 - **Short self-test** (a few minutes) and **Long self-test** (can take hours): the drive tests itself. Both
   only read. The system asks for the admin password.

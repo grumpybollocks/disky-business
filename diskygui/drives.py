@@ -89,6 +89,7 @@ class Drive:
     firmware: str = ""          # the drive's firmware version, as the service reports it
     device: str = ""            # the whole drive's name, like sdb (for smartctl through a USB case)
     other_use: str = ""         # "swap space" or "an unlocked encrypted volume" when a part of it is in such use
+    serial: str = ""            # the drive service's Serial: only ever hashed (SMART history), never shown or saved
 
     @property
     def spinning(self):
@@ -227,7 +228,7 @@ def _parse(objs):
         smart = "nvme" if nvme else "ata" if (_P + "Drive.Ata") in ifaces else ""
         drives[path] = Drive((d.get("Model") or "Drive").strip(), int(d.get("Size") or 0), kind,
                              d.get("ConnectionBus") == "usb", _health(ifaces), path=path, smart=smart,
-                             firmware=(d.get("Revision") or "").strip())
+                             firmware=(d.get("Revision") or "").strip(), serial=(d.get("Serial") or "").strip())
     for path, ifaces in objs.items():
         b = _props(ifaces, "Block")
         if "/block_devices/" not in path or b.get("Drive") not in drives:

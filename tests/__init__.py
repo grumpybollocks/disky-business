@@ -8,8 +8,13 @@ drive job), PySide queued their deletion to the main thread and Qt freed an alre
 the main thread at the end of each test leaves nothing for a background thread to collect.
 """
 import gc
+import os
+import tempfile
 import threading
 import time
+
+# Tests never touch the user's own data folder (the SMART history lives there): one throw-away folder per run.
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="disky-test-data-")
 import unittest
 
 _run = unittest.TestCase.run
