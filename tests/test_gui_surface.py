@@ -112,6 +112,15 @@ class Tab(unittest.TestCase):
         self.assertEqual(tab.go.text(), "Start surface scan")
         self.assertTrue(tests.none_locked(self.win))
 
+    def test_admin_rights_in_use_leave_the_tab_free(self):
+        tab = self.open("good")
+        tab.runner.start = lambda *a, **k: False            # the shared admin session holds another tab's job
+        self.pick(tab)
+        tab.go.click()
+        self.assertIsNone(tab.mode)
+        self.assertIn("admin rights are in use", tab.status.text())
+        self.assertTrue(tests.none_locked(self.win))
+
     def test_no_means_no_and_an_error_is_said(self):
         tab = self.open("good", yes=False)
         self.pick(tab)

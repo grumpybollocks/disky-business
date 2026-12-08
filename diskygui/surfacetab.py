@@ -175,7 +175,8 @@ class SurfaceTab(TabBase):
             self.model.version += 1
             self.progress.show_progress("Starting...")
             self.set_busy("surface")
-            self.runner.start("surface", d.device, wrap=self.wrap())
+            if not self.runner.start("surface", d.device, wrap=self.wrap()):
+                self.on_finished(1, self.ADMIN_BUSY)
 
     def save_surface_report(self):
         r = self.result

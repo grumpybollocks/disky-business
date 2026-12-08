@@ -91,6 +91,20 @@ class Session(unittest.TestCase):
         self.wait(lambda: r.ended)
         self.assertEqual((s.launches, r.ended), (1, [(0, "")]))
 
+    def test_stop_while_the_prompt_is_up_drops_the_job(self):
+        s = self.session()
+        r = self.runner(s)
+        r.start("trim", "/drive/folder", wrap=PROMPT)
+        r.stop()                                                           # before the helper is ready
+        self.assertEqual((r.ended, r.running()), ([(130, "")], False))
+        self.wait(lambda: s.is_open())
+        r.ended.clear()
+        self.app.processEvents()
+        self.assertEqual(r.ended, [])                                      # the dropped job never ran
+        r.start("trim", "/drive/folder", wrap=PROMPT)                      # the session still works
+        self.wait(lambda: r.ended)
+        self.assertEqual((r.ended, s.launches), ([(0, "")], 1))
+
     def test_no_password_given_and_ending_the_session(self):
         s = self.session("nopassword")
         r = self.runner(s)

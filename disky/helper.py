@@ -12,6 +12,8 @@ A request is one JSON line: {"cmd": "trim", "target": "/some/folder", "options":
 the job that is running. Every job ends with {"event": "helper_done", "code": <the command's exit code>}.
 """
 import json
+import os
+import stat
 import re
 import queue
 import sys
@@ -70,7 +72,20 @@ def request(line):
             checked.append(options[i + 1])
             i += 1
         i += 1
+    # the window always names what it confirmed; without that, a check/repair could hit a different partition
+    if cmd in ("fscheck", "fsrepair") and "--expect" not in checked:
+        raise Refused(f"{cmd} needs --expect.")
+    # as root, fragscan opens its target: only a block device, never a FIFO, /dev/watchdog or a file
+    if cmd == "fragscan" and not (target.startswith("/dev/") and _is_block(target)):
+        raise Refused("fragscan with admin rights reads only a drive's partition.")
     return [cmd, target, "--json"] + checked
+
+
+def _is_block(path):
+    try:
+        return stat.S_ISBLK(os.stat(path).st_mode)
+    except OSError:
+        return False
 
 
 def serve(emit, run_job, lines=None, idle=IDLE_SECONDS, stop=None):

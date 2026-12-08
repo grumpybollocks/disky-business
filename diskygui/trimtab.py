@@ -165,7 +165,9 @@ class TrimTab(TabBase):
             self.queue, self.trimmed = list(self.targets), 0
             self.status.setText("Trimming...")
             self.set_busy("trim")
-            self.runner.start("trim", self.queue.pop(0), wrap=self.wrap())
+            if not self.runner.start("trim", self.queue.pop(0), wrap=self.wrap()):
+                self.queue = []
+                self.on_finished(1, self.ADMIN_BUSY)
 
     def on_event(self, ev):
         kind = ev.get("event")
@@ -186,11 +188,14 @@ class TrimTab(TabBase):
             self.trimmed += got or 0
             if self.queue:                              # the drive's next file system, in the same session
                 self.result = None
-                self.continuing = True                  # still the same job: the tab stays busy
-                self.runner.start("trim", self.queue.pop(0), wrap=self.wrap())
-                return
-            self.status.setText("Done: " + (f"{size_text(self.trimmed)} of free space trimmed."
-                                            if got is not None else self.result.get("message", "")))
+                if self.runner.start("trim", self.queue.pop(0), wrap=self.wrap()):
+                    self.continuing = True              # still the same job: the tab stays busy
+                    return
+                self.queue = []
+                self.status.setText(f"{size_text(self.trimmed)} trimmed, then stopped. " + self.ADMIN_BUSY)
+            else:
+                self.status.setText("Done: " + (f"{size_text(self.trimmed)} of free space trimmed."
+                                                if got is not None else self.result.get("message", "")))
         else:
             self.status.setText(f"Ended without a result (exit {code}).")
         self.set_busy(None)

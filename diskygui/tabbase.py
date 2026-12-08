@@ -100,6 +100,7 @@ class VerdictCard(QFrame):
 
 class TabBase(QWidget):
     title = ""
+    ADMIN_BUSY = "The admin rights are in use by another job just now; try again when it has ended."
     NOTE = ""                           # the hint under the folder box
     FOLDER_HEADING = "Works in"         # above the line that shows where on the drive the work is done
     USES_FOLDER = True                  # False: the tab works on the drive itself; no folder is shown

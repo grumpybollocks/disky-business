@@ -182,7 +182,8 @@ class DefragTab(TabBase):
             self.caption.setText(CAPTION)
             self.model.reset()
             self.model.version += 1
-            self.runner.start(mode, target, wrap=wrap)
+            if not self.runner.start(mode, target, wrap=wrap):
+                self.on_finished(1, self.ADMIN_BUSY)
 
     def defrag_or_stop(self):
         if self.mode == "defrag":
