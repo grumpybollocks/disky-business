@@ -56,7 +56,12 @@ class AdminSession(QObject):
         return True
 
     def stop(self):
-        if self.is_open() and self.client is not None:
+        if self._waiting is not None and self.client is not None:
+            # Stop during the password prompt: the request was never sent, so drop it; the session may still open
+            self._waiting = None
+            client, self.client = self.client, None
+            client.finished.emit(130, "")
+        elif self.is_open() and self.client is not None:
             self._proc.write(b"stop\n")
 
     def end(self):

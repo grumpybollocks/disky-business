@@ -210,7 +210,8 @@ class MaintenanceTab(TrimTab):
         self.maint_status.setText(words)
         self.set_busy(mode)
         # The engine is told what was confirmed and refuses anything else under that name.
-        self.runner.start(command, v.device, *options, "--expect", f"{v.fstype}:{v.size}", admin="if_open")
+        if not self.runner.start(command, v.device, *options, "--expect", f"{v.fstype}:{v.size}", admin="if_open"):
+            self.on_finished(1, self.ADMIN_BUSY)
 
     def on_event(self, ev):
         if ev.get("event") == "fs_result":

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The admin helper: what it runs, and everything it must refuse while it holds admin rights."""
 import io
+import os
+import tempfile
 import json
 import threading
 import time
@@ -29,8 +31,18 @@ class Requests(unittest.TestCase):
         self.assertEqual(helper.request(ask("trim", "/mnt/data")), ["trim", "/mnt/data", "--json"])
         self.assertEqual(helper.request(ask("selftest", "sdb", ["--kind", "long"])),
                          ["selftest", "sdb", "--json", "--kind", "long"])
-        self.assertEqual(helper.request(ask("fsrepair", "sdb1", ["--yes"])), ["fsrepair", "sdb1", "--json", "--yes"])
+        self.assertEqual(helper.request(ask("fsrepair", "sdb1", ["--yes", "--expect", "ext4:1"])),
+                         ["fsrepair", "sdb1", "--json", "--yes", "--expect", "ext4:1"])
         self.assertEqual(sorted(helper.ALLOWED), ["fragscan", "fscheck", "fsrepair", "selftest", "smart", "surface", "trim"])
+
+    def test_admin_only_requests_the_window_sends(self):
+        # an injected request must not repair an unconfirmed partition or make root open a FIFO / watchdog
+        fifo = os.path.join(tempfile.mkdtemp(), "f")
+        os.mkfifo(fifo)
+        for req in (ask("fsrepair", "sdb1", ["--yes"]), ask("fscheck", "sdb1"), ask("fragscan", "/dev/watchdog"),
+                    ask("fragscan", fifo), ask("fragscan", "/etc/passwd"), ask("fragscan", "/dev/null")):
+            with self.assertRaises(helper.Refused):
+                helper.request(req)
 
     def test_everything_else_is_refused(self):
         bad = [ask(c) for c in ("test", "write", "clean", "speed", "defrag", "verify", "helper", "", "rm", None)]
@@ -121,7 +133,8 @@ class CommandLine(unittest.TestCase):
         self.assertNotIn("helper_ready", [e["event"] for e in events])
 
     def test_a_job_keeps_the_checks_it_has_on_its_own(self):
-        code, events = self.run_helper([ask("smart", "../etc/passwd"), ask("fsrepair", "sdb1"), ask("speed", "/tmp")])
+        code, events = self.run_helper([ask("smart", "../etc/passwd"), ask("fsrepair", "sdb1", ["--expect", "ext4:1"]),
+                                         ask("speed", "/tmp")])
         self.assertEqual([p for e in events for p in contract.problems(e)], [])
         kinds = [(e["event"], e.get("code")) for e in events]
         self.assertIn(("error", "no_smart"), kinds)                 # smartread's own name check ("Not a drive name")
