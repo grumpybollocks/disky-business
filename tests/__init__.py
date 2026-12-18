@@ -98,3 +98,10 @@ def others_locked(win, tab):
 
 def none_locked(win):
     return all(p.locked_by is None and p.panel.isEnabled() and p.lock_note.isHidden() for p in win.pages)
+
+
+try:            # the SMART tab reads this PC's kernel log: tests must not depend on what it holds today
+    from diskygui.smarttab import SmartTab as _SmartTab
+    _SmartTab.read_kernlog = staticmethod(lambda name: None)
+except ImportError:
+    pass

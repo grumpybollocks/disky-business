@@ -411,3 +411,20 @@ class Tab(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KernelLogRow(unittest.TestCase):
+    def test_trouble_in_the_kernel_log_shows_even_without_smart(self):
+        from diskygui.smarttab import SmartTab
+        tab = SmartTab.__new__(SmartTab)
+        shown = []
+        tab.read_kernlog = lambda name: {"errors": 3, "dropouts": 1}
+        tab.fill = tab.update_buttons = lambda: None
+        tab.answer = tab.detail = type("L", (), {"setText": lambda self, t: shown.append(t)})()
+        d = type("D", (), {"device": "sde", "model": "Seagate"})()
+        tab.show(d, [], "No SMART through this USB chip.")
+        self.assertEqual([r.value for r in tab.rows], ["3 errors, 1 drop-out"])
+        self.assertIn("1 thing to watch", shown[0])
+        tab.read_kernlog = lambda name: {"errors": 0, "dropouts": 0}
+        tab.show(d, [], "No SMART through this USB chip.")
+        self.assertEqual(tab.rows, [])                    # a clean log alone is not shown as a SMART record
