@@ -53,6 +53,10 @@ def read(device, serial=False, run=proc.run, is_root=None, is_block=None, oui_fi
     """The parts of `smartctl -x -j` the deep scan shows. Raises PermissionError, ValueError (nothing to show)."""
     # smartctl's exit code is a bit mask that also flags old errors in the logs; the JSON says what was read.
     js = smartctl(device, ["-x"], 300, "The deep scan needs admin rights.", run, is_root, is_block)
+    if "model_name" not in js:          # a USB chip that blocks ATA may still answer plain SCSI (see smartread)
+        basic = smartctl(device, ["-d", "scsi", "-x"], 300, "The deep scan needs admin rights.", run, is_root,
+                         is_block)
+        js = basic if "model_name" in basic else js
     if "model_name" not in js:
         errors = errors_of(js)
         raise ValueError("This drive gives no information for a deep scan."

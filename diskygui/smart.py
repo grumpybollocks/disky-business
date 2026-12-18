@@ -291,6 +291,15 @@ def smartctl_rows(data):
         if nv.get("temperature") is not None:
             a["temp_sensors"] = [nv["temperature"] + 273]
         return verdict + nvme_rows({k: v for k, v in a.items() if v is not None})
+    if data.get("limited"):                         # only the plain SCSI answer came through (smartread.read)
+        if isinstance(status, dict) and status.get("passed") is True:
+            verdict.append(Row("The drive's own verdict", "Passed", about="The drive itself says it is healthy."))
+        temp = data.get("temperature")
+        if isinstance(temp, dict) and _int(temp.get("current")) and temp["current"] > 0:
+            verdict.append(Row("Temperature", f"{temp['current']} °C"))
+        return verdict + [Row("Detailed values", "Not given", about=(
+            "This drive's built-in USB chip blocks the detailed SMART values (bad sectors, errors, hours). Only "
+            "the drive's overall verdict comes through. Connected by SATA inside a PC, it would show everything."))]
     tuples, names = [], {}
     held = data.get("ata_smart_attributes")
     table = held.get("table") if isinstance(held, dict) else None
@@ -311,6 +320,21 @@ def smartctl_rows(data):
         tuples.append((ident, name if known else f"attribute-{ident}", 1 if at.get("flags", {}).get("prefailure")
                        else 0, at.get("value", -1), at.get("worst", -1), at.get("thresh", -1), pretty, unit, {}))
     return verdict + ata_rows(tuples, names)
+
+
+def kernel_rows(found):
+    """A row from disky.kernlog: shown when the kernel logged trouble, or beside other rows as a clean bill."""
+    if not found:
+        return []
+    n, drops = found["errors"], found["dropouts"]
+    if not n:
+        return [Row("Kernel log, since start-up", "No errors",
+                    about="The system logged no read errors or drop-outs for this drive since the computer started.")]
+    value = f"{n} error{'s' if n > 1 else ''}" + (f", {drops} drop-out{'s' if drops > 1 else ''}" if drops else "")
+    return [Row("Kernel log, since start-up", value, "Errors logged", about=(
+        "The system logged trouble with this drive since the computer started. Drop-outs usually mean a loose "
+        "or bad cable, a weak USB port or not enough power; read errors without drop-outs point at the drive. "
+        "Drive names are given anew when a drive is plugged in, so this counts the name, not the drive."))]
 
 
 def _unwrap(v):

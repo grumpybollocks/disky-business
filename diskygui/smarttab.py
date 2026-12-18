@@ -8,6 +8,8 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
+from disky import kernlog
+
 from . import history, smart
 from .deepview import DeepView
 from .defragtab import admin_wrap
@@ -36,6 +38,7 @@ TESTING = ("selftest", "following", "stopping")     # starting a self-test, foll
 
 
 class SmartTab(TabBase):
+    read_kernlog = staticmethod(kernlog.read)          # this PC's kernel log; tests/__init__.py turns it off
     BACKGROUND = ("following", "stopping")          # the drive tests itself: the other tabs stay free
     BACKGROUND_WORDS = "self-test"
     LOCK_FREE = ("stop_button",)                    # a self-test can be stopped while another tab works
@@ -207,7 +210,8 @@ class SmartTab(TabBase):
             " \"Read with admin password\" reads it with smartctl instead." if d.device else "")
 
     def show(self, d, rows, msg):
-        self.rows = rows
+        log = smart.kernel_rows(self.read_kernlog(d.device)) if d is not None and d.device else []
+        self.rows = rows + log if rows or (log and log[0].bad) else rows   # a clean log alone says nothing
         if d is None:
             self.answer.setText("Choose a drive.")
         else:
@@ -218,7 +222,7 @@ class SmartTab(TabBase):
                 if main < len(self.rows):
                     msg += f" Tick \"Show all items\" for the other {len(self.rows) - main}."
                 # what changed since this drive was first read here (internal drives; see history.py)
-                since = history.note(history.remember(d, self.rows), self.rows)
+                since = history.note(history.remember(d, rows), rows)
                 if since:
                     msg += " " + since
         self.detail.setText(msg)

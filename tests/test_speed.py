@@ -10,6 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 
 from disky import cli, contract, speed
 from disky.engine import ExistingFiles
+from tests.test_cli_safety import skip_if_full
 from tests.util import MIB, Folder
 
 SIZE = 64 * MIB     # two slices
@@ -138,6 +139,7 @@ class CommandLine(unittest.TestCase):
     def test_json_run(self):
         with Folder() as d:
             code, out = self.run_cli("speed", d, "--size", "64M", "--seconds", "0.2", "--json")
+        skip_if_full(self, out)
         events = [json.loads(line) for line in out.splitlines()]
         self.assertEqual(code, 0)
         self.assertEqual([p for e in events for p in contract.problems(e)], [])
@@ -150,6 +152,7 @@ class CommandLine(unittest.TestCase):
             in_memory = safety.in_memory(d)                          # e.g. a package built in /tmp (tmpfs)
             on_system = safety.is_system_drive(d) and not in_memory
             code, out = self.run_cli("speed", d, "--size", "64M", "--seconds", "0.2")
+        skip_if_full(self, out)
         self.assertEqual(code, 0)
         lines = out.splitlines()
         warned = [line for line in lines if line.startswith("This drive runs your system")]

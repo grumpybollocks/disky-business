@@ -80,6 +80,12 @@ def read(device, run=proc.run, is_root=None, is_block=None, usb=None):
     """The parts of `smartctl -j` the window shows. Raises PermissionError, ValueError (nothing to show)."""
     js = smartctl(device, ["-H", "-A", "-i"], 120, needs_admin_words(device, usb), run, is_root, is_block)
     if "ata_smart_attributes" not in js and "nvme_smart_health_information_log" not in js:
+        # Some USB chips (Seagate Expansion, 0bc2:2030) block the ATA questions but answer plain SCSI ones:
+        # that gives at least the drive's own verdict.
+        basic = smartctl(device, ["-d", "scsi", "-H", "-A", "-i"], 120, needs_admin_words(device, usb), run,
+                         is_root, is_block)
+        if isinstance(basic.get("smart_status"), dict):
+            return dict({k: basic[k] for k in KEEP if k in basic}, limited=True)
         errors = errors_of(js)
         where = "through its USB case" if (on_usb(device) if usb is None else usb) else "to smartctl"
         raise ValueError(f"This drive gives no SMART data {where}."

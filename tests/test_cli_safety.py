@@ -26,6 +26,12 @@ def disky(*args):
     return code, out.getvalue()
 
 
+def skip_if_full(case, out):
+    """The system drive keeps its safety margin free: a nearly full one refuses the test, rightly."""
+    if "Not enough free space" in out or "keep the free space" in out:
+        case.skipTest("the drive holding the test folder is too full for its safety margin")
+
+
 class Safety(unittest.TestCase):
     def setUp(self):
         self.info = tempfile.NamedTemporaryFile("w", suffix=".mountinfo", delete=False)
@@ -154,6 +160,7 @@ class CommandLine(unittest.TestCase):
             if safety.in_memory(folder):        # a memory folder gets its own words (tests/test_memory_folder.py)
                 self.skipTest("test folder is in memory (tmpfs), not on a drive")
             code, out = disky("test", folder, "--size", "1M")
+            skip_if_full(self, out)
             self.assertIn("Tip:", out)
             self.assertIn(code, (0, 2))
 
@@ -185,9 +192,9 @@ class F3(unittest.TestCase):
             disky("write", folder, "--size", "16M", "--keep-free", "0")
             report = self.f3read(folder)
             self.assertRegex(report, r"Data OK: 16\.00 MB \(32768 sectors\)")
-            self.assertRegex(report, r"Corrupted: 0\.00 Byte \(0 sectors\)")
+            self.assertRegex(report, r"Corrupted: 0\.00 Bytes? \(0 sectors\)")
             patch_file(os.path.join(folder, "1.h2w"), 5 * MIB, b"\x5a" * 512)
-            self.assertRegex(self.f3read(folder), r"Corrupted: 512\.00 Byte \(1 sectors\)")
+            self.assertRegex(self.f3read(folder), r"Corrupted: 512\.00 Bytes? \(1 sectors?\)")
             self.assertEqual(disky("verify", folder)[0], 1)
 
 
